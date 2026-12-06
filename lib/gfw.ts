@@ -11,6 +11,17 @@ export type Escale = {
   depart: number | null;
 };
 
+/**
+ * Tous les identifiants GFW du navire (un même MMSI peut avoir plusieurs
+ * identités au fil du temps : nom, pavillon…). Au plus 5.
+ */
+export function idsDepuisRecherche(reponse: unknown, mmsi: number): string[] {
+  const entrees = (reponse as { entries?: { selfReportedInfo?: { id?: string; ssvid?: string }[] }[] } | null)?.entries ?? [];
+  const ids = new Set<string>();
+  for (const e of entrees) for (const info of e.selfReportedInfo ?? []) if (info.id && info.ssvid === String(mmsi)) ids.add(info.id);
+  return [...ids].slice(0, 5);
+}
+
 /** L'identifiant GFW du navire, d'après la recherche par MMSI (ou null). */
 export function idDepuisRecherche(reponse: unknown, mmsi: number): string | null {
   const entrees = (reponse as { entries?: { selfReportedInfo?: { id?: string; ssvid?: string }[] }[] } | null)?.entries ?? [];

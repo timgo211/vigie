@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { convertirMetar } from "./metar.ts";
 import { convertirPlanespotters, convertirRouteset } from "./vol-plus.ts";
 import { centreEtRayon, convertirDigitraffic, fusionnerBateaux, toucheDigitraffic } from "./digitraffic.ts";
-import { convertirEscales, idDepuisRecherche } from "./gfw.ts";
+import { convertirEscales, idDepuisRecherche, idsDepuisRecherche } from "./gfw.ts";
 import { convertirDepartsSncf, heureParis } from "./sncf-api.ts";
 import * as ex from "./exemple-sources.ts";
 
@@ -52,6 +52,7 @@ test("Digitraffic : zone, conversion, fusion avec Open Waters", () => {
 test("Global Fishing Watch : id du navire et escales", () => {
   assert.equal(idDepuisRecherche({ entries: [{ selfReportedInfo: [{ id: "a", ssvid: "1" }, { id: "b", ssvid: "227000001" }] }] }, 227000001), "b");
   assert.equal(idDepuisRecherche({ entries: [] }, 1), null);
+  assert.deepEqual(idsDepuisRecherche({ entries: [{ selfReportedInfo: [{ id: "a", ssvid: "9" }] }, { selfReportedInfo: [{ id: "b", ssvid: "9" }, { id: "c", ssvid: "8" }] }] }, 9), ["a", "b"]);
   const e = convertirEscales(ex.escalesExemple());
   assert.equal(e.length, 2);
   assert.equal(e[0].port, "PORTSMOUTH"); // la plus récente d'abord
