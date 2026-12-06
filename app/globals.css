@@ -181,3 +181,4 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .fiche h2 { padding-right: 116px; }
 .navire-destination { flex: 1; text-align: right; }
 .navire-destination .vol-code { font-size: 16px; }
+.fiche-train .fiche-reduire { right: 40px; }

@@ -119,3 +119,11 @@ L'appli affiche le site en ligne : une mise à jour du site arrive dans l'appli 
 - **Alertes appli fermée** : le bouton 📍 suit la position du téléphone partout. Une notification « Vigie surveille autour de toi » reste affichée tant que c'est actif. Au plus une vérification par minute (`/api/autour`).
 - **Reconstruire l'APK** : automatique quand `android/`, `capacitor.config.ts` ou les modules changent ; sinon GitHub → Actions → « Appli Android » → *Run workflow*.
 - `android/app/debug.keystore` est une clé « debug » publique (mot de passe `android`), pour que chaque nouvelle version s'installe par-dessus l'ancienne. Pour le Play Store, il faudra une vraie clé secrète.
+
+## Trains en mouvement (monde entier)
+
+Les trains (grande vitesse, grandes lignes, régionaux, banlieue) viennent de [Transitous](https://transitous.org),
+qui rassemble les horaires ouverts du monde entier et les retards en direct quand ils existent.
+Ce ne sont pas des positions GPS : la position est **estimée** le long du tracé selon l'heure (`lib/trains-monde.ts`).
+Conditions de Transitous : projet open source et non commercial, `User-Agent` avec un contact, lien vers
+[leurs sources](https://transitous.org/sources/) (dans l'attribution de la carte). Au plus un appel par minute et par zone (`/api/trains-monde`).

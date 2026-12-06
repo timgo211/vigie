@@ -73,3 +73,20 @@ export function alertesExemple(maintenant = Date.now()): Uint8Array {
     ],
   })).finish();
 }
+
+/** Deux trains d'exemple en mouvement (mode démo, sans réseau). */
+export function segmentsExemple(maintenant = Date.now()): import("./trains-monde.ts").SegmentTrain[] {
+  const debut = maintenant - 20 * 60_000;
+  return [
+    {
+      id: "demo-1", nom: "TER 3105", genre: "Régional", depuis: "Paris Saint-Lazare", vers: "Rouen Rive Droite",
+      depart: debut, arrivee: debut + 70 * 60_000, retardMin: 4, tempsReel: true,
+      trace: [[2.325, 48.876], [2.0, 48.99], [1.5, 49.1], [1.094, 49.449]],
+    },
+    {
+      id: "demo-2", nom: "IC 3301", genre: "Grandes lignes", depuis: "Le Havre", vers: "Paris Saint-Lazare",
+      depart: debut, arrivee: debut + 120 * 60_000, retardMin: 0, tempsReel: false,
+      trace: [[0.125, 49.493], [0.6, 49.5], [1.094, 49.449], [2.325, 48.876]],
+    },
+  ];
+}

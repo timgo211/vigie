@@ -7,7 +7,7 @@
 // Le trajet "à venir" n'est PAS le vrai plan de vol (il n'est pas public
 // gratuitement) : c'est la route la plus courte jusqu'à l'aéroport d'arrivée.
 
-import type { Point } from "./distance.ts";
+import { distanceKm, type Point } from "./distance.ts";
 
 export type Aeroport = {
   iata: string | null;
@@ -136,4 +136,39 @@ export function orthodromie(a: Point, b: Point, n = 64): [number, number][] {
 export function minutesRestantes(distanceKm: number, vitesseNoeuds: number | null): number | null {
   if (!vitesseNoeuds || vitesseNoeuds < 50) return null;
   return Math.round((distanceKm / (vitesseNoeuds * 1.852)) * 60);
+}
+
+/** Cap initial (degrés, 0 = nord) pour aller de a vers b. */
+export function capVers(a: Point, b: Point): number {
+  const φ1 = enRad(a.latitude), φ2 = enRad(b.latitude);
+  const Δλ = enRad(b.longitude - a.longitude);
+  const y = Math.sin(Δλ) * Math.cos(φ2);
+  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * La route annoncée (départ → arrivée) colle-t-elle avec ce que fait l'avion ?
+ * La base d'indicatifs se trompe parfois (vol retour, ancienne route…).
+ * Douteuse si l'avion, encore loin de l'arrivée, vole à l'opposé de celle-ci,
+ * ou s'il est très loin du chemin direct entre départ et arrivée.
+ */
+export function routeCoherente(
+  avion: Point & { cap: number | null },
+  depart: Point | null | undefined,
+  arrivee: Point | null | undefined,
+): boolean {
+  if (!arrivee) return true;
+  const resteKm = distanceKm(avion, arrivee);
+  // Près de l'arrivée, l'avion tourne pour s'aligner : on ne juge pas.
+  if (resteKm > 80 && avion.cap !== null) {
+    const ecart = Math.abs(((capVers(avion, arrivee) - avion.cap + 540) % 360) - 180);
+    if (ecart > 100) return false;
+  }
+  if (depart) {
+    const total = distanceKm(depart, arrivee);
+    // Détour : départ → avion → arrivée bien plus long que départ → arrivée.
+    if (distanceKm(depart, avion) + resteKm > total * 1.35 + 150) return false;
+  }
+  return true;
 }
