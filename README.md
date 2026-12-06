@@ -94,7 +94,7 @@ Sans réseau, l'appli affiche une page « Pas de réseau » avec un bouton Rées
 | `lib/veille.ts` | Les alertes appli fermée : ce qui entre dans le rayon du lieu surveillé |
 | `lib/verifier-veilles.ts` | Un tour de vérification de tous les lieux surveillés |
 | `netlify/functions/veille.mts` | La tâche planifiée Netlify (toutes les 5 minutes) |
-| `app/api/veille/route.ts` | Allumer ou arrêter la veille d'un téléphone |
+| `netlify/functions/inscription-veille.mts` + `lib/inscription-veille.ts` | Allumer ou arrêter la veille d'un téléphone (fonction Netlify à part : Netlify Blobs bloquait dans Next.js) |
 | `lib/memoire-appareil.ts` | Retenir favoris et réglages sur l'appareil |
 
 ## Commandes utiles

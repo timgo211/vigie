@@ -139,7 +139,7 @@ export async function activerVeille(
 
     // 5. Enregistrer le lieu surveillé sur le serveur.
     const reponse = await avecDelai(
-      fetch("/api/veille", {
+      fetch("/.netlify/functions/inscription-veille", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ abonnement: abonnement.toJSON(), reglages }),
@@ -161,7 +161,7 @@ export async function arreterVeille(): Promise<void> {
   const inscription = await navigator.serviceWorker.getRegistration();
   const abonnement = await inscription?.pushManager.getSubscription();
   if (!abonnement) return;
-  await fetch("/api/veille", {
+  await fetch("/.netlify/functions/inscription-veille", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint: abonnement.endpoint }),
