@@ -487,11 +487,19 @@ export default function Carte() {
 
   // V. Vue 3D (de l'extérieur) ou vue cockpit (à bord) : relief, bâtiments,
   // et l'avion, le bateau ou le train à sa vraie position et altitude.
-  const objet3d =
+  const objetTrouve =
     selection?.genre === "avion" ? avions.find((a) => a.hex === selection.hex)
     : selection?.genre === "bateau" ? bateaux.find((b) => b.mmsi === selection.mmsi)
     : selection?.genre === "train" ? trains.find((t) => t.id === selection.id)
     : undefined;
+  // Un appareil peut manquer quelques secondes dans les données (signal perdu,
+  // train qui change de tronçon…). On garde alors sa dernière position connue
+  // pendant 2 minutes, au lieu de fermer la fiche et de quitter la vue 3D/cockpit.
+  const dernierObjet = useRef<{ cle: string; objet: Avion | Bateau | Train; quand: number } | null>(null);
+  const cleSelection = selection ? JSON.stringify(selection) : "";
+  if (objetTrouve) dernierObjet.current = { cle: cleSelection, objet: objetTrouve, quand: Date.now() };
+  const objet3d = objetTrouve
+    ?? (dernierObjet.current?.cle === cleSelection && Date.now() - dernierObjet.current.quand < 120_000 ? dernierObjet.current.objet : undefined);
   // Carte en 3D (bouton 2D / 3D) : relief, bâtiments et forêts, carte inclinée.
   const [carte3d, setCarte3d] = useState(false);
   const carte3dRef = useRef(false);
@@ -659,14 +667,24 @@ export default function Carte() {
       });
       carteRef.current = carte;
 
-      // Attributions toujours visibles (exigées par les licences des sources).
+      // Attributions (exigées par les licences des sources) : affichées au départ,
+      // puis repliées en un petit bouton ⓘ (en bas à gauche) qu'on touche pour les revoir.
       // Celle d'OpenStreetMap et d'OpenFreeMap est ajoutée par le style.
       carte.addControl(
         new maplibregl.AttributionControl({
-          compact: false,
+          compact: true,
           customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
+        "bottom-left",
       );
+      // Repliées après 5 secondes (MapLibre les replie aussi dès qu'on bouge la carte),
+      // comme le permettent les règles d'attribution d'OpenStreetMap.
+      const replierSources = () => {
+        const bloc = conteneur.current?.querySelector(".maplibregl-ctrl-attrib");
+        bloc?.classList.remove("maplibregl-compact-show");
+        bloc?.removeAttribute("open");
+      };
+      setTimeout(replierSources, 5000);
       carte.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "bottom-right");
       // Bouton 2D / 3D (un petit contrôle MapLibre fait maison).
       carte.addControl({
@@ -1467,10 +1485,11 @@ export default function Carte() {
     else carteRef.current?.easeTo({ center: centre });
   }, []);
 
-  const avionChoisi = selection?.genre === "avion" ? avions.find((a) => a.hex === selection.hex) : undefined;
-  const bateauChoisi = selection?.genre === "bateau" ? bateaux.find((b) => b.mmsi === selection.mmsi) : undefined;
+  // (objet3d = l'appareil choisi, ou sa dernière position connue s'il manque un instant.)
+  const avionChoisi = selection?.genre === "avion" && objet3d && "hex" in objet3d ? objet3d : undefined;
+  const bateauChoisi = selection?.genre === "bateau" && objet3d && "mmsi" in objet3d ? objet3d : undefined;
   const gareChoisie = selection?.genre === "gare" ? gares.find((g) => g.uic === selection.uic) : undefined;
-  const trainChoisi = selection?.genre === "train" ? trains.find((t) => t.id === selection.id) : undefined;
+  const trainChoisi = selection?.genre === "train" && objet3d && !("hex" in objet3d) && !("mmsi" in objet3d) ? objet3d : undefined;
   const aeroportChoisi = selection?.genre === "aeroport" ? aeroports.find((a) => a.id === selection.id) : undefined;
   const portChoisi = selection?.genre === "port" ? ports.find((p) => p.id === selection.id) : undefined;
   const messages = [erreurs.carte, erreurs.avions, erreurs.bateaux, erreurs.trains].filter(Boolean);
