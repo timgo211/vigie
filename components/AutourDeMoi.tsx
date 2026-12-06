@@ -5,6 +5,8 @@ import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { Train } from "@/lib/trains-monde.ts";
 import { formaterDistance } from "@/lib/distance.ts";
+import { GENRES_AVION, filtresActifs, type FiltresDetail, type GenreAvion } from "@/lib/filtres.ts";
+import type { Zone } from "@/lib/zone.ts";
 
 /** Les rayons proposés, en kilomètres. */
 export const RAYONS_KM = [10, 25, 50, 100];
@@ -40,6 +42,12 @@ type Props = {
   surHistorique: () => void;
   /** Ouvre les statistiques perso. */
   surStats: () => void;
+  /** Alertes avancées : zone dessinée et filtres propres aux alertes. */
+  zone: Zone | null;
+  surDessinerZone: () => void;
+  surEffacerZone: () => void;
+  filtresAlertes: FiltresDetail;
+  surFiltresAlertes: (f: FiltresDetail) => void;
 };
 
 /** On n'affiche pas plus de lignes que ça, pour garder la liste lisible. */
@@ -49,7 +57,9 @@ export default function AutourDeMoi({
   rayonKm, surRayon, proches, message, surChoix, surFermer,
   alertes, surAlertes, favorisSeulement, surFavorisSeulement, noteAlertes,
   veille, appli, surVeille, noteVeille, surHistorique, surStats,
+  zone, surDessinerZone, surEffacerZone, filtresAlertes, surFiltresAlertes,
 }: Props) {
+  const nbAvances = (zone ? 1 : 0) + (filtresActifs(filtresAlertes) ? 1 : 0);
   return (
     <section className="autour" aria-label="Autour de moi">
       <div className="autour-entete">
@@ -109,14 +119,53 @@ export default function AutourDeMoi({
       )}
       {noteVeille && <p className="autour-note">{noteVeille}</p>}
 
+      <details className="autour-avance">
+        <summary>🎯 Alertes avancées{nbAvances ? ` (${nbAvances})` : ""}</summary>
+        <p className="autour-note">
+          {zone
+            ? `Zone dessinée (${zone.length} coins) : les alertes ne regardent que dedans, à la place du cercle.`
+            : "Dessine une zone sur la carte (une piste, un port, une côte…) : les alertes ne regarderont que dedans."}
+        </p>
+        <div className="autour-alertes">
+          <button type="button" className="filtre" onClick={surDessinerZone}>✏️ {zone ? "Redessiner la zone" : "Dessiner une zone"}</button>
+          {zone && <button type="button" className="filtre" onClick={surEffacerZone}>✕ Revenir au cercle</button>}
+        </div>
+        <p className="autour-note">M&apos;alerter seulement pour (en plus des filtres de la carte) :</p>
+        <div className="autour-filtres-alertes">
+          <label>
+            Compagnie
+            <input
+              type="text" inputMode="text" autoCapitalize="characters" placeholder="ex. AFR" maxLength={3}
+              value={filtresAlertes.compagnie}
+              onChange={(e) => surFiltresAlertes({ ...filtresAlertes, compagnie: e.target.value.toUpperCase() })}
+            />
+          </label>
+          <label>
+            Type d&apos;appareil
+            <input
+              type="text" autoCapitalize="characters" placeholder="ex. A380, B77" maxLength={6}
+              value={filtresAlertes.typeAvion}
+              onChange={(e) => surFiltresAlertes({ ...filtresAlertes, typeAvion: e.target.value.toUpperCase() })}
+            />
+          </label>
+          <label>
+            Famille
+            <select value={filtresAlertes.genreAvion} onChange={(e) => surFiltresAlertes({ ...filtresAlertes, genreAvion: e.target.value as GenreAvion })}>
+              {Object.entries(GENRES_AVION).map(([v, nom]) => <option key={v} value={v}>{nom}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="autour-note">Code OACI de la compagnie (AFR = Air France, EZY = easyJet, RYR = Ryanair). Le début du type suffit : « A3 » garde tous les A3xx. Vaut aussi pour la veille appli fermée et l&apos;appli Android.</p>
+      </details>
+
       {message ? (
         <p className="autour-message">{message}</p>
       ) : (
         <>
           <p className="autour-message">
             {proches.length === 0
-              ? "Rien dans ce rayon pour l'instant."
-              : `${proches.length} dans un rayon de ${rayonKm} km`}
+              ? (zone ? "Rien dans la zone pour l'instant." : "Rien dans ce rayon pour l'instant.")
+              : zone ? `${proches.length} dans la zone` : `${proches.length} dans un rayon de ${rayonKm} km`}
           </p>
           <ul className="autour-liste">
             {proches.slice(0, LIGNES_MAX).map((p) => (

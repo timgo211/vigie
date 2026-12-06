@@ -2,6 +2,7 @@
 // déjà vu ; on répond par les alertes à afficher (ce qui vient d'entrer dans
 // le rayon). Rien n'est enregistré sur le serveur.
 import { NextResponse } from "next/server";
+import { limiter, lireJson } from "@/lib/securite.ts";
 import { avionsAutour, bateauxAutour, trainsAutour } from "@/lib/sources-veille.ts";
 import { lireReglages, lireVus, prochesDuLieu, tourDeVeille } from "@/lib/veille.ts";
 import { suivreFavoris } from "@/lib/sources-favoris.ts";
@@ -11,7 +12,10 @@ import { alertesPassages } from "@/lib/sources-passages.ts";
 export const dynamic = "force-dynamic";
 
 export async function POST(requete: Request) {
-  const corps = await requete.json().catch(() => null);
+  // L'appli Android appelle au plus 1 fois par minute : 6 par minute laisse de la marge.
+  const refus = limiter(requete, "autour", 6, 60_000);
+  if (refus) return refus;
+  const corps = (await lireJson(requete, 64_000)) as Record<string, unknown> | null;
   const reglages = lireReglages(corps?.reglages);
   if (!reglages) return NextResponse.json({ erreur: "Demande invalide." }, { status: 400 });
   // Si une source ne répond pas, on fait avec les autres.

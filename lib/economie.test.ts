@@ -11,3 +11,10 @@ test("economieActive : réglage, batterie faible hors charge, économie de donn�
   assert.equal(economieActive("auto", null, true), true);
   assert.equal(intervalleCarte(true) > intervalleCarte(false), true);
 });
+
+test("intervalleCarte : s'espace quand on ne touche plus à rien", () => {
+  assert.equal(intervalleCarte(false, 0), 5_000);
+  assert.equal(intervalleCarte(false, 2 * 60_000), 10_000);
+  assert.equal(intervalleCarte(false, 10 * 60_000), 20_000);
+  assert.equal(intervalleCarte(true, 10 * 60_000), 60_000);
+});

@@ -7,7 +7,7 @@ import { idTrain } from "./alertes.ts";
 import { SANS_FILTRE } from "./filtres.ts";
 
 const reglages: ReglagesVeille = {
-  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, trains: true, favorisSeulement: false, favoris: [], calme: null, filtres: SANS_FILTRE, passages: false, choixPassages: { objets: [], tous: false },
+  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, trains: true, favorisSeulement: false, favoris: [], calme: null, filtres: SANS_FILTRE, passages: false, choixPassages: { objets: [], tous: false }, zone: null, filtresAlertes: null,
 };
 const avion = (hex: string, latitude: number): Avion => ({
   hex, indicatif: hex.toUpperCase(), immatriculation: null, type: null,

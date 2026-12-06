@@ -34,6 +34,7 @@ import dynamic from "next/dynamic";
 
 import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
 import { noterPassages, statsVides, type Stats } from "@/lib/stats.ts";
+import { cercleDeZone, COINS_MAX, COINS_MIN, dansZone, lireZone, type Zone } from "@/lib/zone.ts";
 import { CHOIX_PASSAGES_VIDE, lireChoixPassages, type ChoixPassages } from "@/lib/choix-passages.ts";
 import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
 import { dansHeureCalme, type HeureCalme } from "@/lib/calme.ts";
@@ -340,6 +341,12 @@ export default function Carte() {
   const lieuxDemandesRef = useRef(false);
   const chargementTrainsRef = useRef<{ cle: string; date: number } | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
+  const selectionRef = useRef<Selection>(null);
+  // Alertes avancées : zone dessinée (au lieu du cercle) et filtres propres aux alertes.
+  const [zoneAlerte, setZoneAlerte] = useState<Zone | null>(null);
+  const [dessinZone, setDessinZone] = useState<Zone | null>(null); // coins posés pendant le dessin
+  const [filtresAlertes, setFiltresAlertes] = useState<FiltresDetail>(SANS_FILTRE);
+  selectionRef.current = selection;
   // Fiche réduite en petit bandeau pendant qu'on bouge la carte.
   const [replie, setReplie] = useState(false);
   const [calques, setCalques] = useState<Calques>({ avions: true, bateaux: true, trains: true, urbains: false });
@@ -368,6 +375,19 @@ export default function Carte() {
   const economie = useEconomie();
   const economieRef = useRef(false);
   economieRef.current = economie.active;
+  // Rafraîchissement adaptatif : dernière fois que l'utilisateur a touché l'écran.
+  const derniereActiviteRef = useRef(Date.now());
+  useEffect(() => {
+    const actif = () => { derniereActiviteRef.current = Date.now(); };
+    window.addEventListener("pointerdown", actif, { passive: true });
+    window.addEventListener("wheel", actif, { passive: true });
+    window.addEventListener("keydown", actif);
+    return () => {
+      window.removeEventListener("pointerdown", actif);
+      window.removeEventListener("wheel", actif);
+      window.removeEventListener("keydown", actif);
+    };
+  }, []);
   // Outils : carnet Spotter, replay 24 h, classement des lieux.
   const [outil, setOutil] = useState<"menu" | "spotter" | "replay" | "classement" | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
@@ -802,7 +822,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: true,
-          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", '<a href="https://www.digitraffic.fi/en/" target="_blank" rel="noreferrer">Fintraffic / digitraffic.fi</a> (CC BY 4.0)', '<a href="https://globalfishingwatch.org" target="_blank" rel="noreferrer">Escales : Global Fishing Watch</a>', '<a href="https://www.planespotters.net" target="_blank" rel="noreferrer">Photos : Planespotters.net</a>', "Routes : adsb.lol", '<a href="https://aviationweather.gov" target="_blank" rel="noreferrer">METAR : aviationweather.gov</a>', "Trains : SNCF, licence ODbL", '<a href="https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain" target="_blank" rel="noreferrer">Bus et tram GPS : TaM Montpellier</a> (ODbL)', "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
+          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', '<a href="https://opensky-network.org" target="_blank" rel="noreferrer">Avions (secours) : The OpenSky Network</a>', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", '<a href="https://www.digitraffic.fi/en/" target="_blank" rel="noreferrer">Fintraffic / digitraffic.fi</a> (CC BY 4.0)', '<a href="https://globalfishingwatch.org" target="_blank" rel="noreferrer">Escales : Global Fishing Watch</a>', '<a href="https://www.planespotters.net" target="_blank" rel="noreferrer">Photos : Planespotters.net</a>', "Routes : adsb.lol", '<a href="https://aviationweather.gov" target="_blank" rel="noreferrer">METAR : aviationweather.gov</a>', "Trains : SNCF, licence ODbL", '<a href="https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain" target="_blank" rel="noreferrer">Bus et tram GPS : TaM Montpellier</a> (ODbL)', "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
         "bottom-left",
       );
@@ -901,13 +921,20 @@ export default function Carte() {
         });
         carte.addLayer({
           id: "autour-bord", type: "line", source: "autour",
-          filter: ["==", ["geometry-type"], "Polygon"],
+          filter: ["in", ["geometry-type"], ["literal", ["Polygon", "LineString"]]],
           paint: { "line-color": "#3b82f6", "line-width": 2, "line-dasharray": [2, 2] },
         });
         carte.addLayer({
           id: "moi", type: "circle", source: "autour",
-          filter: ["==", ["geometry-type"], "Point"],
+          filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "coin"]]],
           paint: { "circle-radius": 7, "circle-color": "#3b82f6", "circle-stroke-color": "#fff", "circle-stroke-width": 2 },
+        });
+
+        // Les coins de la zone en cours de dessin.
+        carte.addLayer({
+          id: "zone-coins", type: "circle", source: "autour",
+          filter: ["has", "coin"],
+          paint: { "circle-radius": 6, "circle-color": "#f59e0b", "circle-stroke-color": "#fff", "circle-stroke-width": 2 },
         });
 
         // Vent au sol (météo) : une flèche dans le sens où il souffle, avec sa vitesse.
@@ -1229,11 +1256,12 @@ export default function Carte() {
       enCours = true;
       if (!espaceRef.current) await rafraichir().catch(() => {});
       enCours = false;
-      if (actif) minuteur = setTimeout(boucle, intervalleCarte(economieRef.current));
+      // Plus on reste sans toucher, plus on espace (5 s → 10 s → 20 s), sauf si on suit un objet.
+      if (actif) minuteur = setTimeout(boucle, intervalleCarte(economieRef.current, selectionRef.current ? 0 : Date.now() - derniereActiviteRef.current));
     };
     boucle();
     // De retour à l'écran : on recharge tout de suite.
-    const auRetour = () => { if (pageVisible()) boucle(); };
+    const auRetour = () => { if (pageVisible()) { derniereActiviteRef.current = Date.now(); boucle(); } };
     document.addEventListener("visibilitychange", auRetour);
     // Quand l'utilisateur a fini de déplacer la carte, on recharge tout de suite
     // la nouvelle zone sans attendre le prochain tour.
@@ -1525,10 +1553,34 @@ export default function Carte() {
     const carte = carteRef.current;
     if (!carteChargee || !carte) return;
     const source = carte.getSource("autour") as GeoJSONSource | undefined;
-    if (!autourActif || !maPosition) {
+    // Dessin en cours : les coins posés et le tracé.
+    if (dessinZone) {
+      const ligne = dessinZone.length >= 3 ? [...dessinZone, dessinZone[0]] : dessinZone;
+      source?.setData({
+        type: "FeatureCollection",
+        features: [
+          ...(ligne.length >= 2 ? [{ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: ligne } }] : []),
+          ...dessinZone.map((c, i) => ({ type: "Feature" as const, properties: { coin: i }, geometry: { type: "Point" as const, coordinates: c } })),
+        ],
+      });
+      return;
+    }
+    if (!autourActif || !(maPosition || zoneAlerte)) {
       source?.setData({ type: "FeatureCollection", features: [] });
       return;
     }
+    // Zone dessinée : on montre la zone (et ma position si connue).
+    if (zoneAlerte) {
+      source?.setData({
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...zoneAlerte, zoneAlerte[0]]] } },
+          ...(maPosition ? [{ type: "Feature" as const, properties: {}, geometry: { type: "Point" as const, coordinates: [maPosition.longitude, maPosition.latitude] } }] : []),
+        ],
+      });
+      return;
+    }
+    if (!maPosition) return;
     const disque = cercle(maPosition, rayonKm);
     source?.setData({
       type: "FeatureCollection",
@@ -1544,7 +1596,28 @@ export default function Carte() {
       // Sur grand écran, on laisse la place au panneau à gauche.
       padding: window.innerWidth >= 700 ? { top: 40, bottom: 40, right: 40, left: 360 } : 40,
     });
-  }, [autourActif, maPosition, rayonKm, carteChargee]);
+  }, [autourActif, maPosition, rayonKm, carteChargee, zoneAlerte, dessinZone]);
+
+  // Dessin de la zone d'alerte : chaque toucher sur la carte pose un coin.
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carte || !dessinZone) return;
+    const poser = (e: maplibregl.MapMouseEvent) => {
+      setDessinZone((z) => (z && z.length < COINS_MAX ? [...z, [Number(e.lngLat.lng.toFixed(5)), Number(e.lngLat.lat.toFixed(5))]] : z));
+    };
+    carte.on("click", poser);
+    carte.getCanvas().style.cursor = "crosshair";
+    return () => { carte.off("click", poser); carte.getCanvas().style.cursor = ""; };
+  }, [dessinZone !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Fin du dessin : on garde la zone si elle a au moins 3 coins. */
+  const finirZone = (garder: boolean) => {
+    if (garder && dessinZone && dessinZone.length >= COINS_MIN) {
+      setZoneAlerte(dessinZone);
+      ecrire("vigie-zone", dessinZone);
+    }
+    setDessinZone(null);
+  };
 
   /** Active ou coupe le mode "autour de moi" (et demande la position si besoin). */
   const basculerAutour = useCallback(() => {
@@ -1564,21 +1637,25 @@ export default function Carte() {
 
   /** Tout ce qui est dans le rayon, du plus proche au plus loin (calques visibles seulement). */
   const proches = useMemo<Proche[]>(() => {
-    if (!autourActif || !maPosition) return [];
+    // Zone dessinée : on regarde dans la zone (distance comptée depuis son centre).
+    const z = zoneAlerte;
+    const centre = z ? cercleDeZone(z) : maPosition ? { ...maPosition, rayonKm } : null;
+    if (!autourActif || !centre) return [];
+    const dedans = <T extends { latitude: number; longitude: number }>(l: T[]) => (z ? l.filter((x) => dansZone(x.latitude, x.longitude, z)) : l);
     const liste: Proche[] = [
-      ...(calques.avions ? autourDe(avionsVisibles, maPosition, rayonKm) : []).map(
+      ...(calques.avions ? autourDe(dedans(avionsVisibles), centre, centre.rayonKm) : []).map(
         (a) => ({ genre: "avion" as const, avion: a, distance: a.distance }),
       ),
-      ...(calques.bateaux ? autourDe(bateauxVisibles, maPosition, rayonKm) : []).map(
+      ...(calques.bateaux ? autourDe(dedans(bateauxVisibles), centre, centre.rayonKm) : []).map(
         (b) => ({ genre: "bateau" as const, bateau: b, distance: b.distance }),
       ),
       // Les bus, trams et métros ne comptent pas (ils inonderaient les alertes).
-      ...(calques.trains ? autourDe(trainsVisibles.filter((t) => !t.urbain), maPosition, rayonKm) : []).map(
+      ...(calques.trains ? autourDe(dedans(trainsVisibles.filter((t) => !t.urbain)), centre, centre.rayonKm) : []).map(
         (t) => ({ genre: "train" as const, train: t, distance: t.distance }),
       ),
     ];
     return liste.sort((x, y) => x.distance - y.distance);
-  }, [autourActif, maPosition, rayonKm, avionsVisibles, bateauxVisibles, trainsVisibles, calques]);
+  }, [autourActif, maPosition, rayonKm, avionsVisibles, bateauxVisibles, trainsVisibles, calques, zoneAlerte]);
 
   // 7. Réglages retenus sur l'appareil : les relire au démarrage…
   useEffect(() => {
@@ -1586,6 +1663,8 @@ export default function Carte() {
     setFiltres(lireFiltres(lire<unknown>("vigie-filtres", null)));
     setTheme(themeChoisi());
     setCalme(lire<HeureCalme | null>("vigie-calme", null));
+    setZoneAlerte(lireZone(lire<unknown>("vigie-zone", null)));
+    setFiltresAlertes(lireFiltres(lire<unknown>("vigie-filtres-alertes", null)));
     setChoixPassages(lireChoixPassages(lire<unknown>("vigie-passages-choix", null), lire<boolean>("vigie-passages", false)));
     setMeteo(lire("vigie-meteo", false));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
@@ -1648,8 +1727,10 @@ export default function Carte() {
       filtres,
       passages,
       choixPassages,
+      zone: zoneAlerte,
+      filtresAlertes: filtresActifs(filtresAlertes) ? filtresAlertes : null,
     }),
-    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages, choixPassages],
+    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages, choixPassages, zoneAlerte, filtresAlertes],
   );
 
   /** Change les alertes de passage (depuis ⚙ Paramètres ou 🪐 Espace) et les retient. */
@@ -1687,16 +1768,18 @@ export default function Carte() {
       setNoteVeille("Veille arrêtée.");
       return;
     }
-    if (!maPosition) return setNoteVeille("Position inconnue : autorise la localisation.");
+    // Avec une zone dessinée, pas besoin de ma position : le serveur regarde la zone.
+    const lieuVeille = maPosition ?? (zoneAlerte ? cercleDeZone(zoneAlerte) : null);
+    if (!lieuVeille) return setNoteVeille("Position inconnue : autorise la localisation.");
     setNoteVeille("Activation…");
-    const reglages = reglagesVeille(maPosition, rayonKm, favoris, favorisSeulement);
+    const reglages = reglagesVeille(lieuVeille, rayonKm, favoris, favorisSeulement);
     const probleme = await activerVeille(reglages, setNoteVeille).catch(() => "Impossible d'activer la veille pour l'instant.");
     if (probleme) return setNoteVeille(probleme);
     const lieu = { latitude: reglages.latitude, longitude: reglages.longitude, rayonKm };
     setVeille(lieu);
     ecrire("vigie-veille", lieu);
     setNoteVeille("C'est noté : ce lieu est vérifié toutes les 5 minutes, même appli fermée.");
-  }, [veille, maPosition, rayonKm, favoris, favorisSeulement, reglagesVeille]);
+  }, [veille, maPosition, rayonKm, favoris, favorisSeulement, reglagesVeille, zoneAlerte]);
 
   // Favoris modifiés pendant une veille : prévenir le serveur (même lieu, même rayon).
   const premiereSynchro = useRef(true);
@@ -1711,7 +1794,7 @@ export default function Carte() {
     }
     activerVeille(reglages).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favoris, favorisSeulement, calme, filtres, choixPassages]);
+  }, [favoris, favorisSeulement, calme, filtres, choixPassages, zoneAlerte, filtresAlertes]);
 
   // Carnet Spotter sur la carte.
   useEffect(() => {
@@ -1792,11 +1875,17 @@ export default function Carte() {
   // 8. Repérer ce qui entre dans le rayon et prévenir.
   useEffect(() => {
     // Alertes coupées ou position inconnue : on repart de zéro la prochaine fois.
-    if (!alertes || !autourActif || !maPosition) {
+    if (!alertes || !autourActif || !(maPosition || zoneAlerte)) {
       dejaSignalesRef.current = null;
       return;
     }
-    const liste: Proximite[] = proches.map((p) =>
+    // Filtres propres aux alertes (compagnie, type d'appareil…), en plus de ceux de la carte.
+    const fa = filtresActifs(filtresAlertes) ? filtresAlertes : null;
+    const retenus = fa ? proches.filter((p) =>
+      p.genre === "avion" ? filtrerAvions([p.avion], fa).length > 0
+        : p.genre === "bateau" ? filtrerBateaux([p.bateau], fa).length > 0
+          : filtrerTrains([p.train], fa).length > 0) : proches;
+    const liste: Proximite[] = retenus.map((p) =>
       p.genre === "avion"
         ? { id: idAvion(p.avion.hex), genre: "avion", libelle: p.avion.indicatif || p.avion.immatriculation || p.avion.hex, distance: p.distance }
         : p.genre === "bateau"
@@ -1897,12 +1986,25 @@ export default function Carte() {
           {messages.map((m) => <p key={m}>{m}</p>)}
         </div>
       )}
-      {autourActif && (
+      {dessinZone && (
+        <div className="bandeau-dessin" role="status">
+          <span>✏️ Touche la carte pour poser les coins de la zone ({dessinZone.length}/{COINS_MAX})</span>
+          <button type="button" className="filtre actif" disabled={dessinZone.length < COINS_MIN} onClick={() => finirZone(true)}>✓ Terminer</button>
+          {dessinZone.length > 0 && <button type="button" className="filtre" onClick={() => setDessinZone(dessinZone.slice(0, -1))}>↶ Annuler le dernier</button>}
+          <button type="button" className="filtre" onClick={() => finirZone(false)}>✕</button>
+        </div>
+      )}
+      {autourActif && !dessinZone && (
         <AutourDeMoi
+          zone={zoneAlerte}
+          surDessinerZone={() => setDessinZone([])}
+          surEffacerZone={() => { setZoneAlerte(null); ecrire("vigie-zone", null); }}
+          filtresAlertes={filtresAlertes}
+          surFiltresAlertes={(f) => { setFiltresAlertes(f); ecrire("vigie-filtres-alertes", f); }}
           rayonKm={rayonKm}
           surRayon={setRayonKm}
           proches={proches}
-          message={messageAutour}
+          message={zoneAlerte ? null : messageAutour}
           surChoix={(p) => {
             if (p.genre !== "train") return montrer(p, false);
             // Un train de la liste : on l'ouvre et on centre la carte dessus.
