@@ -21,8 +21,11 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
   }
   // Zone arrondie : deux téléphones qui regardent à peu près la même chose
   // partagent la même réponse (moins d'appels à Transitous).
-  const r = (n: number) => n.toFixed(1);
-  const cle = `${zoom}/${r(zone.latMin)},${r(zone.lonMin)},${r(zone.latMax)},${r(zone.lonMax)}`;
+  // (Le bas arrondi vers le bas, le haut vers le haut : de près, un arrondi simple
+  // pouvait réduire la zone à une ligne, donc ne rien renvoyer.)
+  const bas = (n: number) => (Math.floor(n * 10) / 10).toFixed(1);
+  const haut = (n: number) => (Math.ceil(n * 10) / 10).toFixed(1);
+  const cle = `${zoom}/${bas(zone.latMin)},${bas(zone.lonMin)},${haut(zone.latMax)},${haut(zone.lonMax)}`;
   const enCache = cache.get(cle);
   if (enCache && Date.now() - enCache.date < CACHE_MS) return enCache.segments;
 
@@ -31,7 +34,7 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
   const maintenant = Date.now();
   const adresse =
     `${API}/api/v6/map/trips?zoom=${zoom}&precision=${precision}` +
-    `&min=${r(zone.latMin)},${r(zone.lonMin)}&max=${r(zone.latMax)},${r(zone.lonMax)}` +
+    `&min=${bas(zone.latMin)},${bas(zone.lonMin)}&max=${haut(zone.latMax)},${haut(zone.lonMax)}` +
     `&startTime=${new Date(maintenant).toISOString()}&endTime=${new Date(maintenant + FENETRE_MS).toISOString()}`;
   const reponse = await fetch(adresse, {
     signal: AbortSignal.timeout(DELAI_MAX_MS),

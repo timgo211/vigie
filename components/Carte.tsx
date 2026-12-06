@@ -321,6 +321,7 @@ export default function Carte() {
   // Trains en mouvement : tronçons reçus (et pour quelle zone, à quelle heure).
   const [trains, setTrains] = useState<Train[]>([]);
   const segmentsTrainsRef = useRef<SegmentTrain[]>([]);
+  const urbainsGpsRef = useRef<Train[]>([]);
   // Aéroports et ports (chargés une seule fois, au premier zoom suffisant).
   const [aeroports, setAeroports] = useState<Aeroport[]>([]);
   const [ports, setPorts] = useState<Port[]>([]);
@@ -774,7 +775,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: true,
-          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
+          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", '<a href="https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain" target="_blank" rel="noreferrer">Bus et tram GPS : TaM Montpellier</a> (ODbL)', "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
         "bottom-left",
       );
@@ -1141,11 +1142,21 @@ export default function Carte() {
       segmentsTrainsRef.current = [];
       chargementTrainsRef.current = null;
     }
-    await Promise.all(taches);
     // Trains et/ou transports urbains (bus, tram, métro : seulement de près, ils sont très nombreux).
     const urbainsVisibles = actifs.urbains && carte.getZoom() >= ZOOM_MIN_URBAINS;
+    // Bus et trams avec un VRAI GPS (réseaux qui le publient, ex. TaM Montpellier) : à chaque tour.
+    if (urbainsVisibles) {
+      taches.push(
+        chargerJSON(`/api/urbains-gps?${zoneVisible(carte)}`)
+          .then((d: { vehicules: Train[] }) => { urbainsGpsRef.current = d.vehicules; })
+          .catch(() => {}),
+      );
+    } else {
+      urbainsGpsRef.current = [];
+    }
+    await Promise.all(taches);
     const segmentsChoisis = segmentsTrainsRef.current.filter((s) => (s.urbain ? urbainsVisibles : actifs.trains));
-    setTrains(trainsMaintenant(segmentsChoisis, Date.now()));
+    setTrains([...trainsMaintenant(segmentsChoisis, Date.now()), ...(urbainsVisibles ? urbainsGpsRef.current : [])]);
 
     // Aéroports et ports : fichiers fixes, chargés une seule fois.
     if (!lieuxDemandesRef.current && carte.getZoom() >= ZOOM_MIN_LIEUX) {
@@ -1287,7 +1298,8 @@ export default function Carte() {
   const [detailsTrain, setDetailsTrain] = useState<DetailsTrain | null>(null);
   useEffect(() => {
     setDetailsTrain(null);
-    if (!idTrainChoisi) return;
+    // Bus / tram GPS : pas de détails Transitous (il n'y est pas).
+    if (!idTrainChoisi || idTrainChoisi.startsWith("gps-")) return;
     let actif = true;
     chargerJSON(`/api/train?id=${encodeURIComponent(idTrainChoisi)}`)
       .then((d: { details: DetailsTrain | null }) => { if (actif) setDetailsTrain(d.details); })
@@ -1414,6 +1426,8 @@ export default function Carte() {
     for (const id of ["trajet-avenir", "trajet-debut", "trajet-fait", "trajet-passe", "trajet-aeroports", "trajet-aeroports-noms"]) {
       montrer(id, !cockpitSolActif);
     }
+    // Ni bâtiments ni forêts en volume en cabine (des murs devant le pare-brise).
+    if (cockpitSolActif) for (const id of ["batiments-3d", "arbres-3d"]) montrer(id, false);
   }, [cockpitSolActif, calques, carteChargee]);
 
   // 6. Mode "autour de moi" : dessiner le cercle et cadrer la carte dessus.

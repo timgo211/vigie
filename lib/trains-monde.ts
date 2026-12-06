@@ -34,7 +34,11 @@ export type SegmentTrain = {
 
 /** Un train à sa position estimée maintenant. */
 export type Train = Omit<SegmentTrain, "trace"> & {
-  latitude: number; longitude: number; cap: number;
+  latitude: number; longitude: number;
+  /** Cap en degrés ; null si inconnu (véhicule GPS qui ne l'annonce pas). */
+  cap: number | null;
+  /** Nom du réseau si la position vient d'un vrai GPS (sinon : position estimée). */
+  gps?: string;
   /** Vitesse moyenne ESTIMÉE sur le tronçon en cours, en km/h (null si incalculable). */
   vitesseKmh: number | null;
 };

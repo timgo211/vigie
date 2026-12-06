@@ -52,6 +52,29 @@ function heure(ms: number): string {
 
 export default function FicheTrain({ train, details, surFermer, replie, surReduire, surDeplier, vue, surVue, historique }: Props) {
 
+  // Bus ou tram suivi par son vrai GPS : fiche simple (pas d'horaires).
+  if (train.gps) {
+    const resume = `${train.vers ? `vers ${train.vers} · ` : ""}GPS en direct${train.vitesseKmh !== null ? ` · ${train.vitesseKmh} km/h` : ""}`;
+    if (replie) return <FicheRepliee titre={train.nom} resume={resume} surDeplier={surDeplier} surFermer={surFermer} />;
+    return (
+      <aside className="fiche fiche-avion fiche-train" aria-label="Fiche du véhicule">
+        <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
+        <BoutonReduire surReduire={surReduire} />
+        <h2>{train.nom}</h2>
+        <Onglets historique={historique}>
+        <p className="fiche-note">{train.genre} · {train.gps}</p>
+        <dl>
+          {train.vers && (<><dt>Direction</dt><dd>{train.vers}</dd></>)}
+          {train.vitesseKmh !== null && (<><dt>Vitesse</dt><dd>{train.vitesseKmh} km/h</dd></>)}
+          <dt>Position</dt><dd>GPS, vue à {heure(train.depart)}</dd>
+        </dl>
+        <p className="fiche-note fiche-petit">Position GPS réelle publiée par le réseau (source : {train.gps}, licence ODbL).</p>
+        </Onglets>
+        {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}
+      </aside>
+    );
+  }
+
   const retard = train.retardMin > 0 ? `+${train.retardMin} min` : train.tempsReel ? "à l'heure" : "horaire prévu";
 
   if (replie) {
