@@ -1,0 +1,80 @@
+// Les sources d'avions côté serveur et côté téléphone, avec un faux fetch.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { noterSource, tableauSources, enPanne } from "./etat-sources.ts";
+
+const vrai = globalThis.fetch;
+type Faux = (url: string) => { status: number; json?: unknown; headers?: Record<string, string> };
+function simuler(f: Faux, journal: string[]) {
+  globalThis.fetch = (async (entree: string | URL) => {
+    const url = String(entree);
+    journal.push(url);
+    const r = f(url);
+    return new Response(JSON.stringify(r.json ?? {}), { status: r.status, headers: r.headers });
+  }) as typeof fetch;
+}
+
+const AC = { ac: [{ hex: "39856a", flight: "AFR12 ", lat: 48.9, lon: 2.4, alt_baro: 12000, gs: 300, track: 90 }] };
+
+test("serveur : adsb.fi refuse (429) → adsb.lol prend le relais, puis cache", async () => {
+  const { avionsAutourDe } = await import("./sources-avions.ts");
+  const journal: string[] = [];
+  simuler((u) => (u.includes("adsb.fi") ? { status: 429, headers: { "retry-after": "120" } } : { status: 200, json: AC }), journal);
+  try {
+    const r = await avionsAutourDe(48.85, 2.35, 50);
+    assert.equal(r.ac?.length, 1);
+    assert.ok(journal.some((u) => u.includes("adsb.fi")) && journal.some((u) => u.includes("adsb.lol")));
+    // Deuxième demande identique : servie par le cache, aucun nouvel appel.
+    const avant = journal.length;
+    await avionsAutourDe(48.85, 2.35, 50);
+    assert.equal(journal.length, avant);
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("serveur : adsb.fi en pause et adsb.lol en panne → OpenSky, converti en pieds/nœuds", async () => {
+  const { avionsAutourDe } = await import("./sources-avions.ts");
+  const journal: string[] = [];
+  simuler((u) => (u.includes("opensky") ? { status: 200, json: { states: [["abc123", "EZY1 ", "UK", 0, 0, 3, 45, 1000, false, 100, 10, 0, null, 1000, "7000"]] }, headers: { "x-rate-limit-remaining": "300" } } : { status: 500 }), journal);
+  try {
+    const r = await avionsAutourDe(45, 3, 50);
+    assert.equal(r.ac?.[0].hex, "abc123");
+    assert.equal(r.ac?.[0].alt_baro, 3281);
+    assert.ok(!journal.some((u) => u.includes("adsb.fi")), "adsb.fi est en pause : pas rappelé");
+    assert.ok(journal.some((u) => u.includes("opensky-network.org/api/states/all?lamin=")));
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("serveur : OpenSky ne cherche pas par indicatif (on ne l'appelle pas)", async () => {
+  const { avionsParIndicatif } = await import("./sources-avions.ts");
+  const journal: string[] = [];
+  simuler(() => ({ status: 500 }), journal);
+  try {
+    await assert.rejects(avionsParIndicatif("AFR999"));
+    assert.ok(!journal.some((u) => u.includes("opensky")));
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("téléphone : appel direct à adsb.fi, puis repli sur le serveur après un refus", async () => {
+  const { chargerAvions } = await import("./avions-direct.ts");
+  const journal: string[] = [];
+  simuler((u) => (u.startsWith("https://opendata.adsb.fi") ? { status: 200, json: AC } : { status: 200, json: { avions: [] } }), journal);
+  try {
+    const a = await chargerAvions(48.85, 2.35, 40);
+    assert.equal(a.source, "direct");
+    assert.equal(a.avions[0].indicatif, "AFR12");
+    // Moins d'une seconde après : pas de second appel direct (règle 1/s), on passe par le serveur.
+    const b = await chargerAvions(48.85, 2.35, 40);
+    assert.equal(b.source, "serveur");
+    assert.ok(journal[journal.length - 1].startsWith("/api/aircraft"));
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("voyant de panne : panne puis réussite", () => {
+  noterSource("metar", false, "délai dépassé", 1000);
+  assert.equal(tableauSources().find((s) => s.id === "metar")?.etat, "panne");
+  noterSource("metar", true, "", 2000);
+  const l = tableauSources().find((s) => s.id === "metar")!;
+  assert.equal(l.etat, "ok");
+  assert.equal(enPanne({ ok: 2000, panne: { date: 1000, detail: "" } }), false);
+  assert.equal(tableauSources().find((s) => s.id === "webcams")?.etat, "inconnu");
+});
