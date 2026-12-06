@@ -13,6 +13,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/android.yml"
+      - "scripts/gps-econome.mjs"
   pull_request:
     paths:
       - "android/**"
@@ -20,6 +21,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/android.yml"
+      - "scripts/gps-econome.mjs"
 
 permissions:
   contents: write # pour publier l'APK dans « Releases »
@@ -38,6 +40,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
+      # Économie de batterie : position toutes les 30 s (et pas en GPS précis permanent).
+      - run: node scripts/gps-econome.mjs
       # Copie la config et les modules Capacitor dans le projet Android.
       - run: npx cap sync android
       - name: Construire l'APK

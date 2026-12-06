@@ -60,8 +60,9 @@ export async function GET(requete: Request) {
   }
 
   try {
+    const avions = convertirAvions(await demande());
     noterSource("avions", true);
-    return NextResponse.json({ avions: convertirAvions(await demande()) });
+    return NextResponse.json({ avions });
   } catch (e) {
     noterSource("avions", false, e instanceof Error ? e.message : String(e));
     if (e instanceof TropDeDemandes) {

@@ -1,6 +1,7 @@
 "use client";
 // La fiche d'une gare : prochains départs (avec retards) et alertes SNCF.
 // Elle se recharge toute seule chaque minute.
+import { pageVisible } from "@/lib/economie.ts";
 import { useEffect, useState } from "react";
 import type { Alerte, Depart, Gare } from "@/lib/trains.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
@@ -41,7 +42,7 @@ export default function FicheGare({ gare, surFermer, replie, surReduire, surDepl
       }
     }
     charger();
-    const minuteur = setInterval(charger, 60_000);
+    const minuteur = setInterval(() => { if (pageVisible()) charger(); }, 60_000); // rien en arrière-plan
     return () => { actif = false; clearInterval(minuteur); };
   }, [gare.uic]);
 

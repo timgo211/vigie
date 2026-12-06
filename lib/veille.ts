@@ -11,6 +11,7 @@ import type { Avion } from "./avions.ts";
 import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
 import { autourDe } from "./distance.ts";
+import { lireChoixPassages, type ChoixPassages } from "./choix-passages.ts";
 import { dansHeureCalme, lireCalme, type HeureCalme } from "./calme.ts";
 import { filtrerAvions, filtrerBateaux, filtrerTrains, lireFiltres, type FiltresDetail } from "./filtres.ts";
 import { idTrain, messagesAlerte, type MessageAlerte, type Proximite } from "./alertes.ts";
@@ -39,8 +40,10 @@ export type ReglagesVeille = {
   calme: HeureCalme | null;
   /** Les mêmes filtres détaillés que sur la carte. */
   filtres: FiltresDetail;
-  /** Prévenir des passages visibles de l'ISS (et de Tiangong, Hubble). */
+  /** Prévenir des passages de l'ISS, Hubble, Tiangong (vrai si au moins un objet choisi). */
   passages: boolean;
+  /** Lesquels, et aussi les passages non visibles à l'œil nu ou pas. */
+  choixPassages: ChoixPassages;
 };
 
 /**
@@ -72,7 +75,10 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
     favoris,
     calme: lireCalme(r.calme),
     filtres: lireFiltres(r.filtres),
-    passages: r.passages === true,
+    ...(() => {
+      const choixPassages = lireChoixPassages(r.choixPassages, r.passages === true);
+      return { choixPassages, passages: choixPassages.objets.length > 0 };
+    })(),
   };
 }
 
