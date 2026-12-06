@@ -6,6 +6,8 @@ import { distanceKm } from "@/lib/distance.ts";
 import { minutesRestantes, routeCoherente, type Aeroport } from "@/lib/vol.ts";
 import type { DetailsVol } from "./Carte";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
+import Onglets from "./Onglets";
+import type { ReactNode } from "react";
 
 type Props = {
   avion: Avion;
@@ -22,6 +24,8 @@ type Props = {
   /** Vue spéciale en cours : 3D de l'extérieur ou cockpit (à bord). */
   vue?: "3d" | "cockpit" | null;
   surVue?: (v: "3d" | "cockpit") => void;
+  /** Contenu de l'onglet « Historique » (trajets passés). */
+  historique?: ReactNode;
   surReduire: () => void;
   surDeplier: () => void;
 };
@@ -57,7 +61,7 @@ function tendance(vitesseVerticale: number | null): string {
   return "→ en palier";
 }
 
-export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue }: Props) {
+export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue, historique }: Props) {
   const p = avion.plus;
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
   const infosBrutes = vol?.infos ?? null;
@@ -112,6 +116,7 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
         {favori ? "★" : "☆"}
       </button>
       <h2>{titre}</h2>
+      <Onglets historique={historique}>
       {infos?.compagnie && <p className="fiche-note">{infos.compagnie}</p>}
 
       {infos?.miniature && (
@@ -176,6 +181,7 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
       {(infos?.arrivee || infos?.depart) && (
         <p className="fiche-note fiche-petit">Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
       )}
+      </Onglets>
       {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}
     </aside>
   );

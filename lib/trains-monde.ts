@@ -28,6 +28,8 @@ export type SegmentTrain = {
   tempsReel: boolean;
   /** Le tracé : liste de [longitude, latitude]. */
   trace: [number, number][];
+  /** true pour les transports urbains (bus, tram, métro…), qui ont leur propre filtre. */
+  urbain?: boolean;
 };
 
 /** Un train à sa position estimée maintenant. */
@@ -69,6 +71,19 @@ const GENRES: Record<string, string> = {
   SUBURBAN: "Train de banlieue",
 };
 
+/** Transports urbains (filtre « Bus, tram, métro », jamais dans les alertes). */
+const GENRES_URBAINS: Record<string, string> = {
+  BUS: "Bus",
+  COACH: "Car",
+  TRAM: "Tram",
+  SUBWAY: "Métro",
+  METRO: "Métro",
+  FUNICULAR: "Funiculaire",
+  AERIAL_LIFT: "Téléphérique",
+  CABLE_CAR: "Téléphérique",
+  FERRY: "Navette fluviale",
+};
+
 /** Décode un tracé au format "Google polyline" en [longitude, latitude]. */
 export function decoderTrace(texte: string, precision = 5): [number, number][] {
   const facteur = 10 ** precision;
@@ -107,7 +122,8 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
   if (!Array.isArray(reponse)) return [];
   const segments: SegmentTrain[] = [];
   for (const s of reponse as SegmentBrut[]) {
-    const genre = s.mode ? GENRES[s.mode] : undefined;
+    const urbain = !!s.mode && !GENRES[s.mode] && !!GENRES_URBAINS[s.mode];
+    const genre = s.mode ? (GENRES[s.mode] ?? GENRES_URBAINS[s.mode]) : undefined;
     const voyage = s.trips?.[0];
     if (!genre || !voyage?.tripId || !s.polyline) continue;
     const depart = Date.parse(s.departure ?? "");
@@ -127,6 +143,7 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
       retardMin: Number.isNaN(prevu) ? 0 : Math.max(0, Math.round((depart - prevu) / 60_000)),
       tempsReel: s.realTime === true,
       trace,
+      ...(urbain ? { urbain: true } : {}),
     });
   }
   return segments;

@@ -154,3 +154,12 @@ node scripts/donnees-lieux.mjs <dossier>
 - **Vue 3D** (bouton 🏔 dans la fiche d'un avion, bateau ou train) : carte inclinée, montagnes (relief AWS Terrain Tiles, exagéré ×1,5), ombrage du relief et bâtiments en 3D (à partir du zoom 13). L'avion est dessiné à sa vraie altitude.
 - **Vue cockpit** (bouton 🧑‍✈️) : la caméra se place « à bord », à l'altitude et dans la direction de l'objet, et le suit. C'est une simulation à partir de la position, pas une vraie vidéo.
 - **Webcams en direct** dans les fiches aéroport, port et gare, via [Windy Webcams](https://api.windy.com/webcams) (clé gratuite). Créer la clé sur https://api.windy.com/keys (produit « Webcams API »), puis l'ajouter dans Netlify (Project configuration → Environment variables) sous le nom `WINDY_WEBCAMS_KEY`. Sans clé, la partie webcams reste cachée. La clé est en place sur le site Netlify depuis le 06/12/2026 (si les webcams disparaissent, vérifier qu'elle est toujours valide sur api.windy.com/keys). Chaque image renvoie vers sa page Windy (obligatoire).
+
+## Maquettes 3D, cockpit satellite, historique, transports urbains
+
+- **Maquettes 3D** (lib/maquettes.ts) : avion de ligne, petit avion, hélicoptère, train, cargo, voilier, petit bateau, dessinés en formes extrudées (pas de fichier 3D). Agrandies quand on est loin pour rester visibles.
+- **Cockpit** (components/Cockpit.tsx) : fond satellite EOxCloudless 2025 (EOX, CC BY-NC-SA 4.0, usage non commercial) et cadre dessiné selon le type : Airbus (mini-manches), Boeing (volants), autre avion de ligne, petit avion, hélicoptère, cabine de train, passerelle de navire. Les écrans montrent les vraies valeurs. Illustration générique, pas le vrai cockpit.
+- **Bouton 2D / 3D** (en bas à droite) : relief, bâtiments colorés selon la hauteur, forêts en volume.
+- **Onglet Historique** dans les fiches : escales et trajets d'un bateau sur 30 jours (Open Waters, /api/historique-bateau) ; trajets vus dans Vigie (carnet gardé sur le téléphone, lib/carnet.ts, pour l'appareil ouvert et les favoris). Pas d'historique de vols gratuit sans compte (OpenSky demande une inscription).
+- **Bus, tram, métro** (filtre à part, à partir du zoom 11) via Transitous. Ils ne déclenchent jamais d'alerte et ne comptent pas dans les statistiques.
+- **Frise des arrêts** dans la fiche d'un train ou d'un bus : arrêts passés, position, prochain arrêt et suivants.

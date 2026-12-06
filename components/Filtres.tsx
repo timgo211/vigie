@@ -5,7 +5,8 @@
 
 import Installer from "./Installer";
 
-export type Calques = { avions: boolean; bateaux: boolean; trains: boolean };
+/** urbains : bus, trams et métros (à partir du zoom 11, jamais dans les alertes). */
+export type Calques = { avions: boolean; bateaux: boolean; trains: boolean; urbains: boolean };
 
 type Props = {
   calques: Calques;
@@ -42,6 +43,7 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
       {bouton("avions", "Avions")}
       {bouton("bateaux", "Bateaux")}
       {bouton("trains", "Trains")}
+      {bouton("urbains", "Bus, tram, métro")}
       <button
         type="button"
         className={`filtre filtre-autour ${autourActif ? "actif" : ""}`}
