@@ -26,7 +26,7 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
     return (
       <FicheRepliee
         titre={train.nom}
-        resume={`vers ${train.vers} · ${heure(train.arrivee)} · ${retard}`}
+        resume={`vers ${train.vers} · ${heure(train.arrivee)} · ${retard}${train.vitesseKmh !== null ? ` · ~${train.vitesseKmh} km/h` : ""}`}
         surDeplier={surDeplier}
         surFermer={surFermer}
       />
@@ -46,6 +46,7 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
         {(details?.origine || details?.terminus) && (<><dt>Trajet</dt><dd>{details.origine} → {details.terminus}</dd></>)}
         <dt>Depuis</dt><dd>{train.depuis} ({heure(train.depart)})</dd>
         <dt>Prochain arrêt</dt><dd>{train.vers} ({heure(train.arrivee)})</dd>
+        {train.vitesseKmh !== null && (<><dt>Vitesse</dt><dd>~{train.vitesseKmh} km/h <span className="fiche-petit">(moyenne estimée)</span></dd></>)}
         <dt>Retard</dt>
         <dd className={train.retardMin > 0 ? "etat-retard" : "etat-ok"}>{retard}</dd>
         {details?.velos !== null && details?.velos !== undefined && (<><dt>Vélos</dt><dd>{details.velos ? "acceptés" : "non"}</dd></>)}

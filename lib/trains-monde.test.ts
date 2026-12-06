@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alleger, convertirDetailsTrain, convertirSegments, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
+import { vitesseMoyenne, alleger, convertirDetailsTrain, convertirSegments, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
 
 test("decoderTrace lit l'exemple officiel Google", () => {
   // Exemple de la documentation : (38.5, -120.2), (40.7, -120.95), (43.252, -126.453)
@@ -70,4 +70,11 @@ test("alleger réduit un tracé trop long en gardant les bouts", () => {
   assert.ok(court.length <= 1001);
   assert.deepEqual(court[0], [0, 0]);
   assert.deepEqual(court.at(-1), [4999, 0]);
+});
+
+test("vitesseMoyenne : longueur de la voie divisée par le temps", () => {
+  // 1 degré de latitude ≈ 111 km, parcouru en 1 h.
+  assert.ok(Math.abs((vitesseMoyenne([[0, 0], [0, 1]], 0, 3_600_000) ?? 0) - 111) <= 1);
+  assert.equal(vitesseMoyenne([[0, 0], [0, 1]], 0, 0), null);
+  assert.equal(vitesseMoyenne([[0, 0], [0, 10]], 0, 3_600_000), null); // 1 100 km/h : absurde
 });
