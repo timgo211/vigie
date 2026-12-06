@@ -2,6 +2,8 @@
 "use client";
 import type { DetailsTrain, Train } from "@/lib/trains-monde.ts";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
+import Onglets from "./Onglets";
+import type { ReactNode } from "react";
 
 type Props = {
   train: Train;
@@ -14,14 +16,41 @@ type Props = {
   /** Vue spéciale en cours : 3D de l'extérieur ou cockpit (à bord). */
   vue?: "3d" | "cockpit" | null;
   surVue?: (v: "3d" | "cockpit") => void;
+  /** Contenu de l'onglet « Historique » (trajets passés). */
+  historique?: ReactNode;
 };
+
+/**
+ * La frise des arrêts : ceux déjà desservis (grisés), la position du véhicule,
+ * le prochain arrêt (mis en avant) et les suivants, avec leurs horaires.
+ */
+function FriseArrets({ arrets, nom }: { arrets: DetailsTrain["arrets"]; nom: string }) {
+  const maintenant = Date.now();
+  // Le prochain arrêt : le premier dont l'heure n'est pas encore passée.
+  let prochain = arrets.findIndex((a) => a.heure === null || a.heure >= maintenant);
+  if (prochain === -1) prochain = arrets.length;
+  return (
+    <ol className="frise-arrets" aria-label="Arrêts">
+      {arrets.map((a, i) => (
+        <li key={`${a.nom}-${i}`} className={i < prochain ? "passe" : i === prochain ? "prochain" : ""}>
+          {i === prochain && prochain > 0 && <span className="frise-ici">🚆 {nom} est ici</span>}
+          <span className="frise-nom">{a.nom}{a.voie ? <span className="fiche-petit"> · voie {a.voie}</span> : null}</span>
+          <span className={`frise-heure ${a.supprime ? "etat-supprime" : a.retardMin > 0 ? "etat-retard" : ""}`}>
+            {a.supprime ? "supprimé" : a.heure !== null ? heure(a.heure) : "—"}
+            {!a.supprime && a.retardMin > 0 ? ` (+${a.retardMin})` : ""}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /** "14:05" */
 function heure(ms: number): string {
   return new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function FicheTrain({ train, details, surFermer, replie, surReduire, surDeplier, vue, surVue }: Props) {
+export default function FicheTrain({ train, details, surFermer, replie, surReduire, surDeplier, vue, surVue, historique }: Props) {
 
   const retard = train.retardMin > 0 ? `+${train.retardMin} min` : train.tempsReel ? "à l'heure" : "horaire prévu";
 
@@ -45,6 +74,7 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
         parametres={{ train: train.id, lat: train.latitude.toFixed(3), lon: train.longitude.toFixed(3) }}
       />
       <h2>{train.nom}</h2>
+      <Onglets historique={historique}>
       <p className="fiche-note">{train.genre}</p>
       {details?.supprime && <p className="fiche-note etat-supprime">Train supprimé</p>}
       <dl>
@@ -61,27 +91,12 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
       {details && details.alertes.length > 0 && (
         <ul className="gare-alertes">{details.alertes.map((a) => <li key={a}><strong>{a}</strong></li>)}</ul>
       )}
-      {details && details.arrets.length > 0 && (
-        <table className="gare-departs train-arrets">
-          <thead><tr><th>Arrêt</th><th>Heure</th><th>Voie</th></tr></thead>
-          <tbody>
-            {details.arrets.map((a, i) => (
-              <tr key={`${a.nom}-${i}`} className={a.heure !== null && a.heure < Date.now() ? "arret-passe" : ""}>
-                <td>{a.nom}</td>
-                <td className={a.supprime ? "etat-supprime" : a.retardMin > 0 ? "etat-retard" : ""}>
-                  {a.supprime ? "supprimé" : a.heure !== null ? heure(a.heure) : "—"}
-                  {!a.supprime && a.retardMin > 0 ? ` (+${a.retardMin})` : ""}
-                </td>
-                <td>{a.voie ?? ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {details && details.arrets.length > 0 && <FriseArrets arrets={details.arrets} nom={train.nom} />}
       <p className="fiche-note fiche-petit">
         Position estimée d&apos;après les horaires{train.tempsReel ? " et les retards en direct" : ""} (source : Transitous).
         Pas un GPS : le train peut être un peu en avance ou en retard sur ce point.
       </p>
+      </Onglets>
       {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}
     </aside>
   );

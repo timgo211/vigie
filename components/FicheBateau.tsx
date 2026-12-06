@@ -2,6 +2,8 @@
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { InfosNavire } from "@/lib/navire.ts";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
+import Onglets from "./Onglets";
+import type { ReactNode } from "react";
 
 type Props = {
   bateau: Bateau;
@@ -16,6 +18,8 @@ type Props = {
   /** Vue spéciale en cours : 3D de l'extérieur ou cockpit (à bord). */
   vue?: "3d" | "cockpit" | null;
   surVue?: (v: "3d" | "cockpit") => void;
+  /** Contenu de l'onglet « Historique » (trajets passés). */
+  historique?: ReactNode;
   surReduire: () => void;
   surDeplier: () => void;
 };
@@ -36,7 +40,7 @@ function quand(ms: number): string {
   return `${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${heure}`;
 }
 
-export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue }: Props) {
+export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue, historique }: Props) {
   const titre = bateau.nom ?? "Nom inconnu";
 
   // Fiche réduite : juste l'essentiel, pour laisser la place à la carte.
@@ -70,6 +74,7 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
         {favori ? "★" : "☆"}
       </button>
       <h2>{titre}</h2>
+      <Onglets historique={historique}>
       {infos?.pres && <p className="fiche-note">Près de {infos.pres}</p>}
 
       {infos?.photo && (
@@ -123,6 +128,7 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
       <p className="fiche-note fiche-petit">
         Trait plein : trajet réel des dernières 24 h. Destination et heure d'arrivée : annoncées par l'équipage.
       </p>
+      </Onglets>
       {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}
     </aside>
   );

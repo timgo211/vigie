@@ -49,5 +49,6 @@ export async function trainsAutour(r: ReglagesVeille): Promise<Train[]> {
   };
   // Zoom à peu près équivalent à ce que montrerait la carte pour ce rayon.
   const zoom = r.rayonKm <= 25 ? 10 : r.rayonKm <= 50 ? 9 : 8;
-  return trainsMaintenant(await segmentsDansZone(zone, zoom), Date.now());
+  // Les transports urbains (bus, tram, métro) ne déclenchent jamais d'alerte : trop nombreux.
+  return trainsMaintenant((await segmentsDansZone(zone, zoom)).filter((s) => !s.urbain), Date.now());
 }

@@ -298,3 +298,42 @@ html.sombre .stats-chiffres span, html.sombre .stats-records dt { color: #9ca3af
 .webcam { flex: 0 0 160px; text-decoration: none; color: inherit; font-size: 0.75rem; }
 .webcam img { width: 160px; height: 90px; object-fit: cover; border-radius: 6px; display: block; background: #e2e8f0; }
 .webcam span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Vue cockpit : cadre dessiné par-dessus la carte (on peut toujours toucher la carte à travers). */
+.cockpit { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.cockpit-cadre { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cockpit-tableau { position: absolute; left: 0; right: 0; top: 67%; width: 100%; height: 33%; }
+.cockpit-titre {
+  position: absolute; left: 50%; bottom: calc(34% + 6px); transform: translateX(-50%);
+  display: flex; gap: 8px; align-items: center; white-space: nowrap;
+  background: rgba(15, 23, 42, 0.85); color: #f8fafc; border-radius: 999px; padding: 4px 6px 4px 12px; font-size: 0.8rem;
+}
+.cockpit-titre button {
+  pointer-events: auto; border: 0; border-radius: 999px; padding: 4px 10px; background: #f8fafc; color: #0f172a; font-weight: 600;
+}
+
+/* Frise des arrêts (trains, bus, trams, métros) */
+.frise-arrets { list-style: none; margin: 12px 0 4px; padding: 0 0 0 18px; position: relative; max-height: 260px; overflow-y: auto; }
+.frise-arrets li { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; padding: 5px 0; border-left: 3px solid #7c3aed; padding-left: 14px; margin-left: -18px; }
+.frise-arrets li::before { content: ""; position: absolute; left: -8px; top: 9px; width: 11px; height: 11px; border-radius: 50%; background: #fff; border: 3px solid #7c3aed; }
+.frise-arrets li.passe { border-left-color: #c4b5fd; color: #9ca3af; }
+.frise-arrets li.passe::before { background: #c4b5fd; border-color: #c4b5fd; }
+.frise-arrets li.prochain { font-weight: 700; }
+.frise-arrets li.prochain::before { background: #7c3aed; }
+.frise-ici { width: 100%; font-size: 0.75rem; color: #7c3aed; font-weight: 600; }
+.frise-heure { font-variant-numeric: tabular-nums; }
+html.sombre .frise-arrets li::before { background: #1f2937; }
+html.sombre .frise-arrets li.passe { color: #6b7280; }
+
+/* Onglets Infos / Historique dans les fiches */
+.onglets { display: flex; gap: 4px; margin: 6px 0 10px; border-bottom: 1px solid #e5e7eb; }
+.onglets button { border: 0; background: none; padding: 6px 10px; font: inherit; font-size: 0.9rem; color: #6b7280; border-bottom: 3px solid transparent; cursor: pointer; }
+.onglets button.actif { color: inherit; font-weight: 700; border-bottom-color: #db2777; }
+html.sombre .onglets { border-bottom-color: #374151; }
+.historique-trajets h3 { font-size: 0.95rem; margin: 10px 0 6px; }
+.liste-historique { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.liste-historique li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+.liste-historique li.actif strong { color: #db2777; }
+.liste-historique .filtre { box-shadow: none; white-space: nowrap; font-size: 0.8rem; padding: 4px 8px; }
+html.sombre .liste-historique li { border-bottom-color: #374151; }
+.maplibregl-ctrl .bouton-3d { font-weight: 700; font-size: 12px; }

@@ -16,7 +16,7 @@ test("pointSurTrace avance le long du tracé", () => {
   assert.equal(pointSurTrace(trace, 2).latitude, 2);
 });
 
-test("convertirSegments garde les trains et calcule le retard", () => {
+test("convertirSegments garde les trains (et marque les bus comme urbains), calcule le retard", () => {
   const segments = convertirSegments([
     {
       trips: [{ tripId: "fr_1", displayName: "TGV 6201" }], mode: "HIGHSPEED_RAIL",
@@ -26,10 +26,13 @@ test("convertirSegments garde les trains et calcule le retard", () => {
     },
     { trips: [{ tripId: "bus" }], mode: "BUS", departure: "2026-12-06T12:00:00Z", arrival: "2026-12-06T13:00:00Z", polyline: "_p~iF~ps|U_ulLnnqC" },
   ]);
-  assert.equal(segments.length, 1);
+  assert.equal(segments.length, 2);
   assert.equal(segments[0].retardMin, 5);
   assert.equal(segments[0].genre, "Grande vitesse");
-  const trains = trainsMaintenant(segments, Date.parse("2026-12-06T13:05:00Z"));
+  assert.equal(segments[0].urbain, undefined);
+  assert.equal(segments[1].genre, "Bus");
+  assert.equal(segments[1].urbain, true);
+  const trains = trainsMaintenant(segments.filter((s) => !s.urbain), Date.parse("2026-12-06T13:05:00Z"));
   assert.equal(trains.length, 1);
   assert.equal(trainsMaintenant(segments, Date.parse("2026-12-06T15:00:00Z")).length, 0);
 });
