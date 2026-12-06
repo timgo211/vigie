@@ -1,0 +1,44 @@
+# Toutes les 6 heures : télécharge les satellites chez CelesTrak (orbites + pays)
+# et les range dans la branche « donnees-espace » du dépôt. Le site les lit ensuite
+# sur raw.githubusercontent.com : il ne dépend plus de CelesTrak, qui refuse
+# parfois les serveurs d'hébergement.
+name: Données Espace
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/donnees-espace.mjs"
+      - ".github/workflows/espace.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: donnees-espace
+  cancel-in-progress: false
+
+jobs:
+  satellites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Télécharger les satellites
+        run: node scripts/donnees-espace.mjs sortie
+      - name: Ranger dans la branche donnees-espace
+        working-directory: sortie
+        env:
+          JETON: ${{ secrets.GITHUB_TOKEN }}
+        # Une branche à part, réécrite à chaque fois : le dépôt ne grossit pas.
+        run: |
+          git init -q -b donnees-espace
+          git add .
+          git -c user.name="Vigie (robot)" -c user.email="actions@github.com" commit -qm "Satellites du $(date -u +%F\ %H:%M) UTC"
+          git push -qf "https://x-access-token:${JETON}@github.com/${GITHUB_REPOSITORY}.git" donnees-espace

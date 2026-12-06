@@ -6,7 +6,7 @@
 //
 // Les distances sont raccourcies pour tout voir d'un coup (la Lune est en réalité
 // à 60 rayons terrestres, les planètes bien plus loin) : les DIRECTIONS sont vraies.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -24,7 +24,36 @@ const GROUPES = [
   { id: "stations", nom: "Stations", couleur: "#f472b6" },
   { id: "visual", nom: "Les plus visibles", couleur: "#facc15" },
   { id: "gnss", nom: "GPS, Galileo…", couleur: "#38bdf8" },
+  { id: "weather", nom: "Météo", couleur: "#34d399" },
+  { id: "resource", nom: "Observation de la Terre", couleur: "#fb923c" },
+  { id: "science", nom: "Science", couleur: "#a78bfa" },
+  { id: "geo", nom: "Géostationnaires", couleur: "#94a3b8" },
 ] as const;
+
+/** Filtres choisis (vide = tous). */
+type FiltresSat = { pays: string; type: string };
+type FiltresLancement = { fusee: string; agence: string; pays: string; mission: string };
+
+/** Les valeurs distinctes d'un champ, triées, avec leur nombre. */
+function valeurs<T>(liste: T[], champ: (x: T) => string | null | undefined): [string, number][] {
+  const n = new Map<string, number>();
+  for (const x of liste) { const v = champ(x); if (v) n.set(v, (n.get(v) ?? 0) + 1); }
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+}
+
+/** Une liste déroulante « Tous / valeur (nombre) ». */
+function Choix({ libelle, valeur, options, surChoix }: { libelle: string; valeur: string; options: [string, number][]; surChoix: (v: string) => void }) {
+  if (options.length === 0) return null;
+  return (
+    <label className="espace-choix">
+      <span>{libelle}</span>
+      <select value={valeur} onChange={(e) => surChoix(e.target.value)}>
+        <option value="">Tous</option>
+        {options.map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
+      </select>
+    </label>
+  );
+}
 
 /**
  * L'image de la Terre : les tuiles satellite EOxCloudless (zoom 2, 4 × 4 tuiles),
@@ -66,6 +95,11 @@ async function textureTerre(): Promise<THREE.Texture | null> {
   return t;
 }
 
+/** Le satellite passe-t-il les filtres (groupe coché, pays, type) ? */
+function garderSatellite(s: Satellite, groupes: Record<string, boolean>, f: FiltresSat): boolean {
+  return !!groupes[s.groupe] && (!f.pays || s.pays === f.pays) && (!f.type || s.typeObjet === f.type);
+}
+
 /** Une étiquette HTML qui suit un point 3D. */
 type Etiquette = { el: HTMLDivElement; objet: THREE.Object3D; decalage?: THREE.Vector3 };
 
@@ -81,7 +115,11 @@ export default function Espace({ surFermer }: Props) {
   const [choisi, setChoisi] = useState<{ sat: Satellite; pos: PositionSatellite } | null>(null);
   const choisiRef = useRef<Satellite | null>(null);
   const [lancements, setLancements] = useState<Lancement[] | null>(null);
-  const [panneau, setPanneau] = useState<"lancements" | "infos" | null>(null);
+  const [panneau, setPanneau] = useState<"lancements" | "infos" | "filtres" | null>(null);
+  const [filtresSat, setFiltresSat] = useState<FiltresSat>({ pays: "", type: "" });
+  const filtresSatRef = useRef(filtresSat);
+  filtresSatRef.current = filtresSat;
+  const [filtresLanc, setFiltresLanc] = useState<FiltresLancement>({ fusee: "", agence: "", pays: "", mission: "" });
   const [lune, setLune] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -150,7 +188,7 @@ export default function Espace({ surFermer }: Props) {
 
     // Lumière : le Soleil (direction réelle) et un peu de lumière ambiante pour la nuit.
     const soleil = new THREE.DirectionalLight("#ffffff", 2.6);
-    scene.add(soleil, new THREE.AmbientLight("#334155", 0.35));
+    scene.add(soleil, new THREE.AmbientLight("#475569", 0.55));
 
     // La Terre : elle tourne sur elle-même (temps sidéral) dans le repère des étoiles.
     const terre = new THREE.Mesh(
@@ -180,21 +218,70 @@ export default function Espace({ surFermer }: Props) {
       return e;
     };
 
-    // La Lune et les planètes (directions réelles, distances raccourcies).
-    const lune = new THREE.Mesh(new THREE.SphereGeometry(0.55, 48, 32), new THREE.MeshPhongMaterial({ color: "#d4d4d8" }));
+    // La Lune et les planètes (directions réelles, distances raccourcies), avec
+    // leurs vraies images (Solar System Scope, CC BY 4.0). Chacune est éclairée
+    // depuis l'endroit où se trouve le Soleil par rapport à elle : on voit donc
+    // les phases (croissant de Lune, Vénus en croissant, etc.).
+    const chargeur = new THREE.TextureLoader();
+    const materiauAstre = (image: string, teinte = "#ffffff") => {
+      const carte = chargeur.load(`/textures/${image}.jpg`);
+      carte.colorSpace = THREE.SRGBColorSpace;
+      carte.anisotropy = 4;
+      return new THREE.ShaderMaterial({
+        uniforms: { carte: { value: carte }, versSoleil: { value: new THREE.Vector3(1, 0, 0) }, teinte: { value: new THREE.Color(teinte) } },
+        vertexShader: `
+          varying vec2 vUv; varying vec3 vNormale;
+          void main() {
+            vUv = uv;
+            vNormale = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          uniform sampler2D carte; uniform vec3 versSoleil; uniform vec3 teinte;
+          varying vec2 vUv; varying vec3 vNormale;
+          void main() {
+            vec3 couleur = texture2D(carte, vUv).rgb * teinte;
+            float jour = smoothstep(-0.04, 0.25, dot(normalize(vNormale), normalize(versSoleil)));
+            gl_FragColor = vec4(couleur * (0.06 + 1.12 * jour), 1.0);
+            #include <colorspace_fragment>
+          }`,
+      });
+    };
+    const geoLune = new THREE.SphereGeometry(0.55, 64, 48);
+    geoLune.rotateY(-Math.PI / 2); // la face visible de la Lune (centre de l'image) regarde la Terre
+    const lune = new THREE.Mesh(geoLune, materiauAstre("lune"));
     scene.add(lune);
     const etiquetteLune = etiquette("Lune", lune);
+    const IMAGES: Record<string, { image: string; teinte?: string }> = {
+      Mercure: { image: "mercure" }, "Vénus": { image: "venus", teinte: "#fff1d0" }, Mars: { image: "mars" },
+      Jupiter: { image: "jupiter" }, Saturne: { image: "saturne" }, Uranus: { image: "uranus" }, Neptune: { image: "neptune" },
+    };
     const planetes = astres(new Date()).planetes.map((p) => {
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(1.2, Math.log10(p.rayonKm) * 1.1), 24, 16),
-        new THREE.MeshBasicMaterial({ color: p.couleur }),
-      );
+      // Taille : plus grosse pour les géantes, mais lisible pour les petites.
+      const r = 1 + 2.2 * Math.sqrt(p.rayonKm / 69_911);
+      const infos = IMAGES[p.nom];
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 32), infos ? materiauAstre(infos.image, infos.teinte) : new THREE.MeshBasicMaterial({ color: p.couleur }));
+      if (p.nom === "Saturne") {
+        // Les anneaux : un disque transparent, incliné comme l'équateur de Saturne (≈ 27°).
+        const anneaux = new THREE.Mesh(
+          new THREE.RingGeometry(r * 1.24, r * 2.27, 96, 1),
+          new THREE.MeshBasicMaterial({ color: "#d9c79c", transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+        );
+        anneaux.rotation.x = Math.PI / 2 - 0.47;
+        m.add(anneaux);
+      }
       scene.add(m);
       etiquette(p.nom, m, "planete");
       return { nom: p.nom, m };
     });
-    // Le Soleil au loin (une boule brillante dans sa direction).
-    const disqueSoleil = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 16), new THREE.MeshBasicMaterial({ color: "#fde047" }));
+    // Le Soleil au loin : son image, et un halo lumineux.
+    const imageSoleil = chargeur.load("/textures/soleil.jpg");
+    imageSoleil.colorSpace = THREE.SRGBColorSpace;
+    const disqueSoleil = new THREE.Mesh(new THREE.SphereGeometry(7, 48, 32), new THREE.MeshBasicMaterial({ map: imageSoleil, color: "#fff7d6" }));
+    disqueSoleil.add(new THREE.Mesh(
+      new THREE.SphereGeometry(10, 32, 24),
+      new THREE.MeshBasicMaterial({ color: "#fde68a", transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }),
+    ));
     scene.add(disqueSoleil);
     etiquette("Soleil", disqueSoleil, "planete");
 
@@ -221,7 +308,7 @@ export default function Espace({ surFermer }: Props) {
     const couleurGroupe = Object.fromEntries(GROUPES.map((g) => [g.id, new THREE.Color(g.couleur)]));
     const mettreAJourSatellites = () => {
       const maintenant = new Date();
-      listeAffichee = satellitesRef.current.filter((s) => groupesRef.current[s.groupe]);
+      listeAffichee = satellitesRef.current.filter((s) => garderSatellite(s, groupesRef.current, filtresSatRef.current));
       positions = listeAffichee.map((s) => positionSatellite(s, maintenant));
       const xyz: number[] = [], rgb: number[] = [];
       positions.forEach((p, i) => {
@@ -267,6 +354,16 @@ export default function Espace({ surFermer }: Props) {
       soleil.position.set(...a.soleil.dir).multiplyScalar(50);
       disqueSoleil.position.set(...a.soleil.dir).multiplyScalar(DISTANCE_PLANETES * 1.3);
       lune.position.set(...a.lune.dir).multiplyScalar(DISTANCE_LUNE);
+      lune.lookAt(0, 0, 0);
+      // Où est le Soleil vu de chaque astre (vraies distances en km) : donne la phase.
+      const posReelle = (x: { dir: [number, number, number]; distanceKm: number }) => new THREE.Vector3(...x.dir).multiplyScalar(x.distanceKm);
+      const soleilReel = posReelle(a.soleil);
+      const eclairer = (m: THREE.Mesh, astre: { dir: [number, number, number]; distanceKm: number }) => {
+        const mat = m.material as THREE.ShaderMaterial;
+        if (mat.uniforms?.versSoleil) mat.uniforms.versSoleil.value.copy(soleilReel.clone().sub(posReelle(astre)));
+      };
+      eclairer(lune, a.lune);
+      a.planetes.forEach((p, i) => eclairer(planetes[i].m, p));
       etiquetteLune.el.textContent = `Lune · ${Math.round(a.lune.distanceKm / 1000).toLocaleString("fr-FR")} 000 km`;
       a.planetes.forEach((p, i) => planetes[i].m.position.set(...p.dir).multiplyScalar(DISTANCE_PLANETES));
       setLune(phaseLune(maintenant));
@@ -354,13 +451,22 @@ export default function Espace({ surFermer }: Props) {
     };
   }, []);
 
+  const lancementsFiltres = useMemo(() => (lancements ?? []).filter((l) =>
+    (!filtresLanc.fusee || l.fusee === filtresLanc.fusee) && (!filtresLanc.agence || l.operateur === filtresLanc.agence)
+    && (!filtresLanc.pays || l.pays === filtresLanc.pays) && (!filtresLanc.mission || l.typeMission === filtresLanc.mission)), [lancements, filtresLanc]);
+
+  // Les pas de tir sur la Terre suivent les filtres des lancements.
   useEffect(() => {
     const boite = conteneur.current as (HTMLDivElement & { majPas?: (l: Lancement[]) => void }) | null;
-    if (lancements && boite?.majPas) boite.majPas(lancements);
-  }, [lancements]);
+    if (lancements && boite?.majPas) boite.majPas(lancementsFiltres);
+  }, [lancements, lancementsFiltres]);
 
   const enVol = lancements?.find((l) => l.enVol);
   const choisirSat = (sat: Satellite) => { choisiRef.current = sat; setPanneau("infos"); };
+  const dansGroupes = satellites.filter((s) => groupes[s.groupe]);
+  const affiches = satellites.filter((s) => garderSatellite(s, groupes, filtresSat));
+  const nbFiltres = [filtresSat.pays, filtresSat.type, filtresLanc.fusee, filtresLanc.agence, filtresLanc.pays, filtresLanc.mission].filter(Boolean).length;
+  const iss = satellites.find((s) => s.id === 25544);
 
   return (
     <div className="espace">
@@ -371,18 +477,13 @@ export default function Espace({ surFermer }: Props) {
         <button type="button" className={`filtre ${panneau === "lancements" ? "actif" : ""}`} onClick={() => setPanneau((p) => (p === "lancements" ? null : "lancements"))}>
           🚀 Lancements{enVol ? " (en vol)" : ""}
         </button>
-        {GROUPES.map((g) => (
-          <button key={g.id} type="button" className={`filtre ${groupes[g.id] ? "actif" : ""}`} aria-pressed={groupes[g.id]}
-            onClick={() => setGroupes((x) => ({ ...x, [g.id]: !x[g.id] }))}>
-            <span style={{ color: g.couleur }}>●</span> {g.nom}
-          </button>
-        ))}
-        {satellites.some((s) => s.id === 25544) && (
-          <button type="button" className="filtre" onClick={() => choisirSat(satellites.find((s) => s.id === 25544)!)}>🛰 Suivre l&apos;ISS</button>
-        )}
+        <button type="button" className={`filtre ${panneau === "filtres" ? "actif" : ""}`} onClick={() => setPanneau((p) => (p === "filtres" ? null : "filtres"))}>
+          🔎 Filtres{nbFiltres ? ` (${nbFiltres})` : ""}
+        </button>
+        {iss && <button type="button" className="filtre" onClick={() => choisirSat(iss)}>🛰 Suivre l&apos;ISS</button>}
       </div>
       <p className="espace-note">
-        {satellites.filter((s) => groupes[s.groupe]).length} satellites en direct · {lune}
+        {affiches.length} satellites en direct · {lune}
         {erreur ? ` · ${erreur}` : ""}
         <br />Glisse pour tourner, pince pour zoomer, touche un point pour voir le satellite. Distances raccourcies, directions réelles.
       </p>
@@ -392,28 +493,61 @@ export default function Espace({ surFermer }: Props) {
           <button className="fiche-fermer" onClick={() => { choisiRef.current = null; setChoisi(null); setPanneau(null); }} aria-label="Fermer">×</button>
           <h2>{choisi.sat.nom}</h2>
           <dl>
+            {choisi.sat.pays && <><dt>Pays / propriétaire</dt><dd>{choisi.sat.pays}</dd></>}
+            {choisi.sat.typeObjet && <><dt>Type</dt><dd>{choisi.sat.typeObjet}</dd></>}
+            {choisi.sat.annee && <><dt>Lancé en</dt><dd>{choisi.sat.annee}{choisi.sat.base ? ` · ${choisi.sat.base}` : ""}</dd></>}
             <dt>Altitude</dt><dd>{Math.round(choisi.pos.altitudeKm).toLocaleString("fr-FR")} km</dd>
             <dt>Vitesse</dt><dd>{choisi.pos.vitesseKms.toFixed(2).replace(".", ",")} km/s ({Math.round(choisi.pos.vitesseKms * 3600).toLocaleString("fr-FR")} km/h)</dd>
             <dt>Au-dessus de</dt><dd>{choisi.pos.latitude.toFixed(1)}°, {choisi.pos.longitude.toFixed(1)}°</dd>
             <dt>Un tour</dt><dd>{Math.round((2 * Math.PI) / choisi.sat.satrec.no)} min</dd>
             <dt>N° NORAD</dt><dd>{choisi.sat.id}</dd>
           </dl>
-          <p className="fiche-note fiche-petit">Position calculée à partir des éléments orbitaux de CelesTrak (mis à jour plusieurs fois par jour).</p>
+          <p className="fiche-note fiche-petit">Position calculée à partir des éléments orbitaux de CelesTrak (mis à jour toutes les 6 heures).</p>
+        </aside>
+      )}
+
+      {panneau === "filtres" && (
+        <aside className="espace-panneau">
+          <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
+          <h2>Filtres</h2>
+          <h3 className="espace-titre">Satellites à montrer</h3>
+          <div className="espace-groupes">
+            {GROUPES.map((g) => (
+              <button key={g.id} type="button" className={`filtre ${groupes[g.id] ? "actif" : ""}`} aria-pressed={groupes[g.id]}
+                onClick={() => setGroupes((x) => ({ ...x, [g.id]: !x[g.id] }))}>
+                <span style={{ color: g.couleur }}>●</span> {g.nom}
+              </button>
+            ))}
+          </div>
+          <Choix libelle="Pays / propriétaire" valeur={filtresSat.pays} options={valeurs(dansGroupes, (s) => s.pays)} surChoix={(v) => setFiltresSat((f) => ({ ...f, pays: v }))} />
+          <Choix libelle="Type d'objet" valeur={filtresSat.type} options={valeurs(dansGroupes, (s) => s.typeObjet)} surChoix={(v) => setFiltresSat((f) => ({ ...f, type: v }))} />
+          <h3 className="espace-titre">Lancements</h3>
+          <Choix libelle="Lanceur (fusée)" valeur={filtresLanc.fusee} options={valeurs(lancements ?? [], (l) => l.fusee)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, fusee: v }))} />
+          <Choix libelle="Agence / entreprise" valeur={filtresLanc.agence} options={valeurs(lancements ?? [], (l) => l.operateur)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, agence: v }))} />
+          <Choix libelle="Pays du pas de tir" valeur={filtresLanc.pays} options={valeurs(lancements ?? [], (l) => l.pays)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, pays: v }))} />
+          <Choix libelle="Type de mission" valeur={filtresLanc.mission} options={valeurs(lancements ?? [], (l) => l.typeMission)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, mission: v }))} />
+          {nbFiltres > 0 && (
+            <button type="button" className="filtre" onClick={() => { setFiltresSat({ pays: "", type: "" }); setFiltresLanc({ fusee: "", agence: "", pays: "", mission: "" }); }}>
+              Tout effacer
+            </button>
+          )}
+          <p className="fiche-note fiche-petit">Le constructeur des satellites n&apos;existe dans aucune source ouverte : on filtre par pays ou organisme propriétaire (catalogue SATCAT).</p>
         </aside>
       )}
 
       {panneau === "lancements" && (
         <aside className="espace-panneau">
           <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
-          <h2>Prochains lancements</h2>
+          <h2>Prochains lancements{lancementsFiltres.length !== (lancements?.length ?? 0) ? ` (${lancementsFiltres.length} filtrés)` : ""}</h2>
           {lancements === null && <p className="fiche-note">Chargement…</p>}
           {lancements?.length === 0 && <p className="fiche-note">Lancements indisponibles pour l&apos;instant.</p>}
           <ul className="liste-lancements">
-            {lancements?.slice(0, 8).map((l) => (
+            {lancementsFiltres.slice(0, 15).map((l) => (
               <li key={l.id} className={l.enVol ? "en-vol" : ""}>
                 <strong>{l.nom}</strong>
                 <span>{l.enVol ? "🔴 En vol" : l.statut} · {compteARebours(l.date)} ({new Date(l.date).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})</span>
                 <span>{[l.operateur, l.lieu].filter(Boolean).join(" · ")}{l.orbite ? ` · orbite ${l.orbite}` : ""}</span>
+                {l.typeMission && <span>Mission : {l.typeMission}</span>}
               </li>
             ))}
           </ul>
@@ -424,7 +558,7 @@ export default function Espace({ surFermer }: Props) {
         </aside>
       )}
       <p className="espace-sources">
-        Image : EOxCloudless 2025 (EOX, Copernicus Sentinel) · Satellites : CelesTrak · Astres : astronomy-engine · Lancements : The Space Devs
+        Image : EOxCloudless 2025 (EOX, Copernicus Sentinel) · Planètes : <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer">Solar System Scope</a> (CC BY 4.0) · Satellites : CelesTrak · Astres : astronomy-engine · Lancements : The Space Devs
       </p>
     </div>
   );

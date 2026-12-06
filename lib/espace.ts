@@ -71,7 +71,41 @@ export function phaseLune(date: Date): string {
 
 // ---------- Satellites ----------
 
-export type Satellite = { id: number; nom: string; groupe: string; satrec: SatRec };
+export type Satellite = {
+  id: number; nom: string; groupe: string; satrec: SatRec;
+  /** Pays ou organisme propriétaire (catalogue SATCAT), en clair. */
+  pays?: string;
+  /** Satellite, étage de fusée, débris… */
+  typeObjet?: string;
+  /** Année de lancement. */
+  annee?: number;
+  /** Base de lancement, en clair. */
+  base?: string;
+};
+
+/** Codes « OWNER » du catalogue SATCAT de CelesTrak → nom en français (les plus courants). */
+const PAYS: Record<string, string> = {
+  US: "États-Unis", PRC: "Chine", CIS: "Russie", FR: "France", ESA: "Agence spatiale européenne", EUME: "EUMETSAT",
+  EUTE: "Eutelsat", JPN: "Japon", IND: "Inde", UK: "Royaume-Uni", GER: "Allemagne", IT: "Italie", SPN: "Espagne",
+  CA: "Canada", ISS: "Station spatiale internationale", SES: "SES", ITSO: "Intelsat", GLOB: "Globalstar",
+  ORB: "Orbcomm", IRID: "Iridium", SKOR: "Corée du Sud", NKOR: "Corée du Nord", ISRA: "Israël", BRAZ: "Brésil",
+  AB: "Arabsat", AUS: "Australie", ARGN: "Argentine", TURK: "Turquie", UAE: "Émirats arabes unis", IRAN: "Iran",
+  NETH: "Pays-Bas", LUXE: "Luxembourg", SAFR: "Afrique du Sud", MEX: "Mexique", INDO: "Indonésie", TWN: "Taïwan",
+  SWED: "Suède", NOR: "Norvège", FIN: "Finlande", DEN: "Danemark", BEL: "Belgique", SWTZ: "Suisse", POL: "Pologne",
+  CHLE: "Chili", PAKI: "Pakistan", THAI: "Thaïlande", VTNM: "Viêt Nam", SAUD: "Arabie saoudite", EGYP: "Égypte",
+  NZ: "Nouvelle-Zélande", KAZ: "Kazakhstan", UKR: "Ukraine", ASRA: "Autriche", QAT: "Qatar", NIG: "Nigeria",
+  ALG: "Algérie", MA: "Maroc", PERU: "Pérou", COL: "Colombie", BGD: "Bangladesh", FRIT: "France et Italie",
+};
+const TYPES: Record<string, string> = { PAY: "Satellite", "R/B": "Étage de fusée", DEB: "Débris", UNK: "Inconnu" };
+/** Bases de lancement (codes SATCAT) les plus courantes. */
+const BASES: Record<string, string> = {
+  AFETR: "Cap Canaveral (Floride)", AFWTR: "Vandenberg (Californie)", TYMSC: "Baïkonour", PLMSC: "Plessetsk",
+  FRGUI: "Kourou (Guyane)", JSC: "Jiuquan", XSC: "Xichang", TSC: "Taiyuan", WSC: "Wenchang", SRILR: "Sriharikota",
+  TANSC: "Tanegashima", KYMSC: "Kapustin Yar", VOSTO: "Vostotchny", RLLB: "Mahia (Nouvelle-Zélande)",
+  ERAS: "Navire (océan)", YSLA: "Mer Jaune", KSCUT: "Uchinoura", WRAS: "Wallops (Virginie)", SEAL: "Sea Launch",
+};
+
+export function nomPays(code: string): string { return PAYS[code] ?? code; }
 
 /** Les éléments orbitaux (format JSON « OMM » de CelesTrak) → satellites prêts à calculer. */
 export function lireSatellites(elements: unknown, groupe: string): Satellite[] {
@@ -81,7 +115,15 @@ export function lireSatellites(elements: unknown, groupe: string): Satellite[] {
     try {
       const satrec = json2satrec(e);
       if (satrec.error) continue;
-      liste.push({ id: Number(e.NORAD_CAT_ID), nom: String(e.OBJECT_NAME ?? "").trim(), groupe, satrec });
+      const fiche = e as unknown as { OWNER?: string; OBJECT_TYPE?: string; LAUNCH_DATE?: string; LAUNCH_SITE?: string };
+      const annee = Number(String(fiche.LAUNCH_DATE ?? "").slice(0, 4));
+      liste.push({
+        id: Number(e.NORAD_CAT_ID), nom: String(e.OBJECT_NAME ?? "").trim(), groupe, satrec,
+        pays: fiche.OWNER ? nomPays(fiche.OWNER) : undefined,
+        typeObjet: fiche.OBJECT_TYPE ? TYPES[fiche.OBJECT_TYPE] ?? fiche.OBJECT_TYPE : undefined,
+        annee: annee > 1950 ? annee : undefined,
+        base: fiche.LAUNCH_SITE ? BASES[fiche.LAUNCH_SITE] ?? fiche.LAUNCH_SITE : undefined,
+      });
     } catch { /* élément illisible : on l'ignore */ }
   }
   return liste;
@@ -149,6 +191,31 @@ export type Lancement = {
   mission: string | null;
   orbite: string | null;
   image: string | null;
+  /** Pays du pas de tir. */
+  pays: string | null;
+  /** Agence publique, entreprise… */
+  typeAgence: string | null;
+  /** Type de mission (communications, observation de la Terre…). */
+  typeMission: string | null;
+};
+
+/** Pays des pas de tir (Launch Library 2 les donne en anglais). */
+const PAYS_EN: Record<string, string> = {
+  "United States of America": "États-Unis", USA: "États-Unis", China: "Chine", CHN: "Chine", "French Guiana": "Guyane (France)",
+  GUF: "Guyane (France)", "Russian Federation": "Russie", Russia: "Russie", RUS: "Russie", Kazakhstan: "Kazakhstan", KAZ: "Kazakhstan",
+  India: "Inde", IND: "Inde", Japan: "Japon", JPN: "Japon", "New Zealand": "Nouvelle-Zélande", NZL: "Nouvelle-Zélande",
+  "Iran, Islamic Republic of": "Iran", Iran: "Iran", IRN: "Iran", "Korea, Republic of": "Corée du Sud", KOR: "Corée du Sud",
+  "Korea, Democratic People's Republic of": "Corée du Nord", PRK: "Corée du Nord", Israel: "Israël", ISR: "Israël",
+  Australia: "Australie", AUS: "Australie", Norway: "Norvège", NOR: "Norvège", Sweden: "Suède", SWE: "Suède",
+  "United Kingdom": "Royaume-Uni", GBR: "Royaume-Uni", Brazil: "Brésil", BRA: "Brésil",
+};
+
+const TYPES_AGENCE: Record<string, string> = { Government: "Agence publique", Commercial: "Entreprise", Multinational: "Multinational", Private: "Privé", Educational: "Université" };
+const TYPES_MISSION: Record<string, string> = {
+  Communications: "Communications", "Earth Science": "Observation de la Terre", Navigation: "Navigation",
+  "Human Exploration": "Vol habité", Resupply: "Ravitaillement", Government: "Gouvernement", "Government/Top Secret": "Secret / militaire",
+  "Planetary Science": "Exploration planétaire", Astrophysics: "Astronomie", "Test Flight": "Vol d'essai", Tourism: "Tourisme",
+  "Technology Demonstration": "Démonstration", Robotic: "Robotique", Dedicated: "Mission dédiée", Heliophysics: "Soleil",
 };
 
 const STATUTS: Record<string, string> = {
@@ -169,15 +236,20 @@ export function convertirLancements(reponse: unknown): Lancement[] {
     const date = Date.parse(String(r.net ?? ""));
     if (Number.isNaN(date) || typeof r.id !== "string") continue;
     const statut = (r.status ?? {}) as { abbrev?: string; name?: string };
-    const pad = (r.pad ?? {}) as { name?: string; latitude?: unknown; longitude?: unknown; location?: { name?: string } };
-    const mission = (r.mission ?? null) as { name?: string; description?: string; orbit?: { abbrev?: string; name?: string } } | null;
+    const pad = (r.pad ?? {}) as {
+      name?: string; latitude?: unknown; longitude?: unknown; country?: { name?: string };
+      location?: { name?: string; country?: { name?: string }; country_code?: string };
+    };
+    const mission = (r.mission ?? null) as { name?: string; description?: string; type?: string; orbit?: { abbrev?: string; name?: string } } | null;
+    const agence = (r.launch_service_provider ?? {}) as { name?: string; type?: string | { name?: string } };
+    const typeAgence = typeof agence.type === "string" ? agence.type : agence.type?.name;
     const fusee = (r.rocket as { configuration?: { full_name?: string; name?: string } } | undefined)?.configuration;
     const image = r.image as string | { image_url?: string; thumbnail_url?: string } | null | undefined;
     liste.push({
       id: r.id,
       nom: String(r.name ?? ""),
       fusee: fusee?.full_name ?? fusee?.name ?? null,
-      operateur: (r.launch_service_provider as { name?: string } | undefined)?.name ?? null,
+      operateur: agence.name ?? null,
       date,
       statut: STATUTS[statut.abbrev ?? ""] ?? statut.name ?? "Prévu",
       enVol: statut.abbrev === "In Flight",
@@ -188,6 +260,9 @@ export function convertirLancements(reponse: unknown): Lancement[] {
       mission: mission?.description ?? mission?.name ?? null,
       orbite: mission?.orbit?.name ?? mission?.orbit?.abbrev ?? null,
       image: typeof image === "string" ? image : image?.thumbnail_url ?? image?.image_url ?? null,
+      pays: ((p) => (p ? PAYS_EN[p] ?? p : null))(pad.country?.name ?? pad.location?.country?.name ?? pad.location?.country_code),
+      typeAgence: typeAgence ? TYPES_AGENCE[typeAgence] ?? typeAgence : null,
+      typeMission: mission?.type ? TYPES_MISSION[mission.type] ?? mission.type : null,
     });
   }
   return liste.sort((a, b) => a.date - b.date);

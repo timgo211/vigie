@@ -49,3 +49,20 @@ test("lancements : tri, statut en clair, en vol, pas de tir", () => {
   assert.equal(compteARebours(Date.now() + 90 * 60_000 + 30_000), "dans 1 h 30 min");
   assert.match(compteARebours(Date.now() - 5 * 60_000 - 1000), /^il y a 5 min$/);
 });
+
+test("fiche d'identité des satellites et filtres des lancements", async () => {
+  const { lireSatellites, convertirLancements } = await import("./espace.ts");
+  const { satellitesExemple, lancementsExemple } = await import("./exemple-espace.ts");
+  const sats = lireSatellites(satellitesExemple(), "stations");
+  const iss = sats.find((s) => s.id === 25544)!;
+  assert.equal(iss.pays, "Station spatiale internationale");
+  assert.equal(iss.typeObjet, "Satellite");
+  assert.equal(iss.annee, 1998);
+  assert.equal(iss.base, "Baïkonour");
+  assert.equal(sats.find((s) => s.id === 48274)!.pays, "Chine");
+  const l = convertirLancements(lancementsExemple());
+  const ariane = l.find((x) => x.operateur === "Arianespace")!;
+  assert.equal(ariane.typeMission, "Navigation");
+  assert.equal(ariane.typeAgence, "Entreprise");
+  assert.equal(ariane.pays, "Guyane (France)");
+});
