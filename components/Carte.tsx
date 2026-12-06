@@ -23,6 +23,8 @@ import FiltresPlus from "./FiltresPlus";
 import Parametres from "./Parametres";
 import Statistiques, { CLE_STATS } from "./Statistiques";
 import ModeCiel from "./ModeCiel";
+import dynamic from "next/dynamic";
+
 import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
 import { noterPassages, statsVides, type Stats } from "@/lib/stats.ts";
 import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
@@ -42,6 +44,9 @@ import Cockpit, { type InfosCockpit } from "./Cockpit";
 import HistoriqueTrajets from "./HistoriqueTrajets";
 import { noterPosition, type Carnet } from "@/lib/carnet.ts";
 import { agrandissement, genreAvion, genreBateau, maquette, styleCockpit, type GenreMaquette } from "@/lib/maquettes.ts";
+
+// La vue Espace (three.js) est lourde : on ne la charge que quand on l'ouvre.
+const Espace = dynamic(() => import("./Espace"), { ssr: false });
 
 /** Toutes les combien de millisecondes on recharge les données. */
 const INTERVALLE_MS = 5_000;
@@ -345,6 +350,7 @@ export default function Carte() {
   // Vue spéciale de l'élément choisi : 3D de l'extérieur, ou cockpit (à bord).
   const [vue, setVue] = useState<"3d" | "cockpit" | null>(null);
   const [ciel, setCiel] = useState(false);
+  const [espace, setEspace] = useState(false);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
@@ -1711,6 +1717,7 @@ export default function Carte() {
             // Charger les avions autour de moi (dans tous les sens) avant de lever le téléphone.
             if (maPosition) carteRef.current?.jumpTo({ center: [maPosition.longitude, maPosition.latitude], zoom: 8 });
           }}
+          surEspace={() => setEspace(true)}
           meteo={meteo}
           surMeteo={() => setMeteo((m) => { ecrire("vigie-meteo", !m); return !m; })}
           surParametres={() => { setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert((o) => !o); }}
@@ -1811,6 +1818,7 @@ export default function Carte() {
           surFermer={() => setCiel(false)}
         />
       )}
+      {espace && <Espace surFermer={() => setEspace(false)} />}
       {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} />}
       {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (
