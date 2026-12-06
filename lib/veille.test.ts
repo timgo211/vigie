@@ -1,0 +1,46 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lireReglages, OUBLI_MS, prochesDuLieu, tourDeVeille, type ReglagesVeille } from "./veille.ts";
+import type { Avion } from "./avions.ts";
+
+const reglages: ReglagesVeille = {
+  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, favorisSeulement: false, favoris: [],
+};
+const avion = (hex: string, latitude: number): Avion => ({
+  hex, indicatif: hex.toUpperCase(), immatriculation: null, type: null,
+  latitude, longitude: 2.35, altitude: 3000, vitesse: 200, cap: 0,
+} as Avion);
+
+test("lireReglages refuse un rayon trop grand ou une position absurde", () => {
+  assert.equal(lireReglages({ ...reglages, rayonKm: 500 }), null);
+  assert.equal(lireReglages({ ...reglages, latitude: 120 }), null);
+  assert.equal(lireReglages("n'importe quoi"), null);
+  const ok = lireReglages({ ...reglages, favoris: ["a-39856a", "pas bon", 3] });
+  assert.deepEqual(ok?.favoris, ["a-39856a"]);
+});
+
+test("prochesDuLieu garde seulement ce qui est dans le rayon", () => {
+  const proches = prochesDuLieu(reglages, [avion("aaa", 48.86), avion("bbb", 49.5)], []);
+  assert.deepEqual(proches.map((p) => p.id), ["a-aaa"]);
+});
+
+test("premier tour silencieux, puis alerte pour un nouvel arrivant", () => {
+  const t0 = 1_000_000;
+  const premier = tourDeVeille(reglages, prochesDuLieu(reglages, [avion("aaa", 48.86)], []), null, t0);
+  assert.equal(premier.messages.length, 0);
+
+  const second = tourDeVeille(
+    reglages, prochesDuLieu(reglages, [avion("aaa", 48.86), avion("bbb", 48.87)], []), premier.vus, t0 + 60_000,
+  );
+  assert.equal(second.messages.length, 1);
+  assert.match(second.messages[0].corps, /BBB/);
+  assert.doesNotMatch(second.messages[0].corps, /AAA/);
+});
+
+test("un avion revenu après l'oubli déclenche une nouvelle alerte", () => {
+  const vus = { "a-aaa": 0 };
+  const tour = tourDeVeille(reglages, prochesDuLieu(reglages, [avion("aaa", 48.86)], []), vus, OUBLI_MS + 1);
+  assert.equal(tour.messages.length, 1);
+  const encore = tourDeVeille(reglages, prochesDuLieu(reglages, [avion("aaa", 48.86)], []), tour.vus, OUBLI_MS + 60_000);
+  assert.equal(encore.messages.length, 0);
+});

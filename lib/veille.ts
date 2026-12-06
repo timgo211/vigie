@@ -1,0 +1,98 @@
+// La "veille" : les alertes qui marchent même quand l'appli est fermée.
+//
+// Appli fermée, le téléphone ne donne pas sa position. On surveille donc un
+// lieu FIXE choisi par l'utilisateur (sa maison, par exemple). Toutes les
+// minutes, le serveur regarde ce qui est dans le rayon de ce lieu et envoie
+// une notification pour ce qui vient d'y entrer.
+//
+// Ce fichier ne contient que la logique (testable sans réseau ni base).
+
+import type { Avion } from "./avions.ts";
+import type { Bateau } from "./bateaux.ts";
+import { autourDe } from "./distance.ts";
+import { messagesAlerte, type MessageAlerte, type Proximite } from "./alertes.ts";
+
+/** Les rayons acceptés pour une veille, en kilomètres. */
+export const RAYON_MAX_KM = 100;
+
+/**
+ * Au bout de ce temps sans être vu dans le rayon, un avion ou un bateau est
+ * "oublié" : s'il revient plus tard, il déclenchera une nouvelle alerte.
+ */
+export const OUBLI_MS = 30 * 60_000;
+
+/** Les réglages d'une veille, tels que l'appli les envoie. */
+export type ReglagesVeille = {
+  latitude: number;
+  longitude: number;
+  rayonKm: number;
+  avions: boolean;
+  bateaux: boolean;
+  favorisSeulement: boolean;
+  /** Identifiants "a-<hex>" et "b-<mmsi>". */
+  favoris: string[];
+};
+
+/**
+ * Ce qui a déjà été vu dans le rayon : identifiant → dernière fois vu (ms).
+ * `null` = la veille vient d'être créée et n'a encore rien regardé.
+ */
+export type DejaVus = Record<string, number> | null;
+
+/** Vérifie et nettoie des réglages venus du navigateur (renvoie null si invalides). */
+export function lireReglages(brut: unknown): ReglagesVeille | null {
+  if (!brut || typeof brut !== "object") return null;
+  const r = brut as Record<string, unknown>;
+  const lat = Number(r.latitude);
+  const lon = Number(r.longitude);
+  const rayon = Number(r.rayonKm);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  if (!Number.isFinite(rayon) || rayon <= 0 || rayon > RAYON_MAX_KM) return null;
+  const favoris = Array.isArray(r.favoris)
+    ? r.favoris.filter((f): f is string => typeof f === "string" && /^[ab]-[0-9a-z]{1,12}$/.test(f)).slice(0, 200)
+    : [];
+  return {
+    latitude: lat,
+    longitude: lon,
+    rayonKm: rayon,
+    avions: r.avions !== false,
+    bateaux: r.bateaux !== false,
+    favorisSeulement: r.favorisSeulement === true,
+    favoris,
+  };
+}
+
+/** Ce qui est dans le rayon du lieu surveillé, au format des alertes. */
+export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux: Bateau[]): Proximite[] {
+  const lieu = { latitude: reglages.latitude, longitude: reglages.longitude };
+  return [
+    ...(reglages.avions ? autourDe(avions, lieu, reglages.rayonKm) : []).map((a): Proximite => ({
+      id: `a-${a.hex}`, genre: "avion", libelle: a.indicatif || a.immatriculation || a.hex, distance: a.distance,
+    })),
+    ...(reglages.bateaux ? autourDe(bateaux, lieu, reglages.rayonKm) : []).map((b): Proximite => ({
+      id: `b-${b.mmsi}`, genre: "bateau", libelle: b.nom ?? String(b.mmsi), distance: b.distance,
+    })),
+  ];
+}
+
+/**
+ * Un tour de veille : quels messages envoyer, et la nouvelle liste des déjà-vus.
+ * Au tout premier tour, on note ce qui est là sans rien envoyer.
+ */
+export function tourDeVeille(
+  reglages: ReglagesVeille,
+  proches: Proximite[],
+  dejaVus: DejaVus,
+  maintenant: number,
+): { messages: MessageAlerte[]; vus: Record<string, number> } {
+  // On garde seulement ce qui a été vu récemment.
+  const vus: Record<string, number> = {};
+  for (const [id, quand] of Object.entries(dejaVus ?? {})) {
+    if (maintenant - quand < OUBLI_MS) vus[id] = quand;
+  }
+  const nouveaux = proches.filter((p) => !(p.id in vus));
+  for (const p of proches) vus[p.id] = maintenant;
+
+  if (dejaVus === null) return { messages: [], vus };
+  return { messages: messagesAlerte(nouveaux, new Set(reglages.favoris), reglages.favorisSeulement), vus };
+}

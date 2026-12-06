@@ -28,6 +28,10 @@ type Props = {
   surFavorisSeulement: (oui: boolean) => void;
   /** Phrase sous le bouton (ex. notifications refusées). */
   noteAlertes: string | null;
+  /** Le lieu surveillé appli fermée, s'il y en a un. */
+  veille: { rayonKm: number } | null;
+  surVeille: () => void;
+  noteVeille: string | null;
 };
 
 /** On n'affiche pas plus de lignes que ça, pour garder la liste lisible. */
@@ -36,6 +40,7 @@ const LIGNES_MAX = 30;
 export default function AutourDeMoi({
   rayonKm, surRayon, proches, message, surChoix, surFermer,
   alertes, surAlertes, favorisSeulement, surFavorisSeulement, noteAlertes,
+  veille, surVeille, noteVeille,
 }: Props) {
   return (
     <section className="autour" aria-label="Autour de moi">
@@ -78,6 +83,19 @@ export default function AutourDeMoi({
         )}
       </div>
       {noteAlertes && <p className="autour-note">{noteAlertes}</p>}
+      {alertes && (
+        <div className="autour-alertes">
+          <button
+            type="button"
+            className={`filtre ${veille ? "actif" : ""}`}
+            aria-pressed={veille !== null}
+            onClick={surVeille}
+          >
+            {veille ? `📍 Veille ici (${veille.rayonKm} km) · Arrêter` : "📍 Me prévenir ici, même appli fermée"}
+          </button>
+        </div>
+      )}
+      {noteVeille && <p className="autour-note">{noteVeille}</p>}
 
       {message ? (
         <p className="autour-message">{message}</p>
