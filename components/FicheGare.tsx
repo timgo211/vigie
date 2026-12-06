@@ -15,7 +15,7 @@ type Props = {
   surDeplier: () => void;
 };
 
-type Donnees = { departs: Depart[] | null; alertes: Alerte[] | null };
+type Donnees = { departs: Depart[] | null; alertes: Alerte[] | null; source?: "api-sncf" | "gtfs-rt" };
 
 /** Heure au format français, ex. "14:05". */
 function heure(ms: number): string {
@@ -96,6 +96,11 @@ export default function FicheGare({ gare, surFermer, replie, surReduire, surDepl
             </tbody>
           </table>
         )
+      )}
+      {donnees?.departs && donnees.departs.length > 0 && (
+        <p className="fiche-note fiche-petit">
+          Source : {donnees.source === "api-sncf" ? "API SNCF (départs officiels)" : "SNCF, données ouvertes (temps réel GTFS-RT)"}.
+        </p>
       )}
       <Webcams latitude={gare.latitude} longitude={gare.longitude} />
     </aside>

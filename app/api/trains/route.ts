@@ -6,12 +6,38 @@
 
 import { NextResponse } from "next/server";
 import { lireZone } from "@/lib/bateaux.ts";
-import { alertesDeLaGare, departsDeLaGare, garesDansZone } from "@/lib/trains.ts";
+import { alertesDeLaGare, departsDeLaGare, garesDansZone, type Depart } from "@/lib/trains.ts";
+import { convertirDepartsSncf } from "@/lib/sncf-api.ts";
 import { chargerAlertes, chargerGares, chargerTrajets } from "@/lib/sources-trains.ts";
 
 export const dynamic = "force-dynamic";
 // Le premier chargement de la liste des gares peut prendre quelques secondes.
 export const maxDuration = 60;
+
+const CACHE_SNCF_MS = 60_000;
+const cacheSncf = new Map<string, { date: number; departs: Depart[] }>();
+
+/** Départs via l'API SNCF (null sans clé ou en cas de panne). */
+async function departsSncf(uic: string): Promise<Depart[] | null> {
+  const cle = process.env.SNCF_API_KEY;
+  if (!cle) return null;
+  const enCache = cacheSncf.get(uic);
+  if (enCache && Date.now() - enCache.date < CACHE_SNCF_MS) return enCache.departs;
+  try {
+    const r = await fetch(
+      `https://api.sncf.com/v1/coverage/sncf/stop_areas/stop_area:SNCF:${uic}/departures?count=15&data_freshness=realtime`,
+      { signal: AbortSignal.timeout(8_000), cache: "no-store", headers: { Authorization: `Basic ${Buffer.from(`${cle}:`).toString("base64")}` } },
+    );
+    if (!r.ok) throw new Error(`API SNCF : ${r.status}`);
+    const departs = convertirDepartsSncf(await r.json());
+    cacheSncf.set(uic, { date: Date.now(), departs });
+    if (cacheSncf.size > 300) cacheSncf.clear();
+    return departs;
+  } catch (e) {
+    console.error("API SNCF :", e);
+    return null;
+  }
+}
 
 function erreur(message: string, statut: number) {
   return NextResponse.json({ erreur: message }, { status: statut });
@@ -33,9 +59,12 @@ export async function GET(requete: Request) {
         chargerTrajets().catch((e) => { console.error("Trip Updates SNCF :", e); return null; }),
         chargerAlertes().catch((e) => { console.error("Alertes SNCF :", e); return null; }),
       ]);
+      // Avec une clé API SNCF : les départs officiels (plus complets) ; sinon le GTFS-RT.
+      const officiels = await departsSncf(uic);
       return NextResponse.json({
         gare,
-        departs: trajets ? departsDeLaGare(trajets, uic, gares) : null,
+        source: officiels ? "api-sncf" : "gtfs-rt",
+        departs: officiels ?? (trajets ? departsDeLaGare(trajets, uic, gares) : null),
         alertes: alertes && trajets ? alertesDeLaGare(alertes, trajets, uic) : null,
       });
     }

@@ -5,6 +5,7 @@ import type { Avion } from "@/lib/avions.ts";
 import { formaterDistance } from "@/lib/distance.ts";
 import { avionsPresDe, nomPays, revetementEnClair, type Aeroport } from "@/lib/lieux.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import MeteoAeroport from "./MeteoAeroport";
 import Webcams from "./Webcams";
 
 type Props = {
@@ -54,6 +55,7 @@ export default function FicheAeroport({ aeroport: a, avions, surAvion, surFermer
           {a.site && <a href={a.site} target="_blank" rel="noreferrer">Site officiel</a>}
         </p>
       )}
+      <MeteoAeroport icao={a.id} />
       <h3 className="fiche-sous-titre">Avions autour (40 km, sous 12 000 ft)</h3>
       {proches.length === 0 ? (
         <p className="fiche-note">Aucun avion visible près de l&apos;aéroport pour l&apos;instant. Rapproche la carte pour charger ceux du coin.</p>

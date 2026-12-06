@@ -29,6 +29,11 @@ export type InfosVol = {
   paysProprietaire: string | null;
   photo: string | null;
   miniature: string | null;
+  /** Nom du photographe (photos Planespotters : à afficher obligatoirement). */
+  photographe?: string | null;
+  /** D'où viennent la photo et la route, pour citer la source. */
+  sourcePhoto?: "planespotters" | "airport-data" | null;
+  sourceRoute?: "adsbdb" | "adsb.lol" | null;
 };
 
 type AeroportBrut = {
