@@ -22,3 +22,19 @@ export function bateauxExemple(): Bateau[] {
     };
   });
 }
+
+/** Détails et trajet d'exemple d'un bateau (mode démo, sans réseau). */
+export function navireExemple(mmsi: number): { infos: import("./navire.ts").InfosNavire; trace: [number, number][] } {
+  const b = bateauxExemple().find((x) => x.mmsi === mmsi);
+  const trace: [number, number][] = b
+    ? Array.from({ length: 12 }, (_, i) => [b.longitude - (12 - i) * 0.02, b.latitude - (12 - i) * 0.006])
+    : [];
+  return {
+    infos: {
+      pavillon: "🇫🇷 FR", indicatifRadio: "FABC", imo: 9123456, longueur: 185, largeur: 30, tirantEau: 6.5,
+      destination: b?.destination ?? null, eta: Date.now() + 5 * 3600_000, pres: "Le Havre",
+      anneeConstruction: 2004, proprietaire: "Brittany Ferries", portAttache: "Morlaix", photo: null,
+    },
+    trace,
+  };
+}

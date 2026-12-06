@@ -3,6 +3,7 @@
 // d'installer Vigie (Chrome sur Android et ordinateur). Sur iPhone, il n'y a
 // pas de bouton possible : on passe par Partager → « Sur l'écran d'accueil ».
 import { useEffect, useState } from "react";
+import { dansLAppli } from "@/lib/appli.ts";
 
 /** L'événement que Chrome envoie quand l'appli peut être installée. */
 type DemandeInstallation = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -24,7 +25,8 @@ export default function Installer() {
     };
   }, []);
 
-  if (!demande) return null;
+  // Déjà dans l'appli Android : rien à installer.
+  if (!demande || dansLAppli()) return null;
   return (
     <button
       type="button"

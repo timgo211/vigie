@@ -1,9 +1,12 @@
 // La fiche d'un bateau, affichée quand on clique dessus.
 import type { Bateau } from "@/lib/bateaux.ts";
+import type { InfosNavire } from "@/lib/navire.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
 
 type Props = {
   bateau: Bateau;
+  /** Détails Open Waters (null tant qu'ils chargent ou s'ils sont introuvables). */
+  infos: InfosNavire | null;
   surFermer: () => void;
   /** Est-ce un favori ? (étoile pleine) */
   favori: boolean;
@@ -20,7 +23,17 @@ function ou(valeur: string | number | null, unite = ""): string {
   return typeof valeur === "number" ? `${valeur.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}${unite}` : valeur;
 }
 
-export default function FicheBateau({ bateau, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
+/** "demain 08:00", "aujourd'hui 14:30" ou "12/12 08:00". */
+function quand(ms: number): string {
+  const d = new Date(ms);
+  const heure = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const jours = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+  if (jours === 0) return `aujourd'hui ${heure}`;
+  if (jours === 1) return `demain ${heure}`;
+  return `${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${heure}`;
+}
+
+export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
   const titre = bateau.nom ?? "Nom inconnu";
 
   // Fiche réduite : juste l'essentiel, pour laisser la place à la carte.
@@ -37,7 +50,7 @@ export default function FicheBateau({ bateau, surFermer, favori, surFavori, repl
   }
 
   return (
-    <aside className="fiche" aria-label="Fiche du bateau">
+    <aside className="fiche fiche-avion" aria-label="Fiche du bateau">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
       <BoutonReduire surReduire={surReduire} />
       <button
@@ -50,13 +63,48 @@ export default function FicheBateau({ bateau, surFermer, favori, surFavori, repl
         {favori ? "★" : "☆"}
       </button>
       <h2>{titre}</h2>
+      {infos?.pres && <p className="fiche-note">Près de {infos.pres}</p>}
+
+      {infos?.photo && (
+        <a className="vol-photo" href={infos.photo} target="_blank" rel="noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={infos.photo} alt={`Photo de ${titre}`} loading="lazy" />
+          <span>Photo : Wikimedia Commons</span>
+        </a>
+      )}
+
+      {(infos?.destination ?? bateau.destination) && (
+        <div className="vol-route">
+          <div className="vol-escale">
+            <span className="vol-code">⚓</span>
+            <span className="vol-ville">Destination</span>
+          </div>
+          <div className="vol-escale navire-destination">
+            <span className="vol-code">{infos?.destination ?? bateau.destination}</span>
+            <span className="vol-ville">{infos?.eta ? `Arrivée annoncée ${quand(infos.eta)}` : "Heure d'arrivée inconnue"}</span>
+          </div>
+        </div>
+      )}
+
       <dl>
         <dt>Type</dt><dd>{ou(bateau.type)}</dd>
-        <dt>MMSI</dt><dd>{bateau.mmsi}</dd>
-        <dt>Vitesse</dt><dd>{ou(bateau.vitesse, " nœuds")}</dd>
+        <dt>Vitesse</dt><dd>{ou(bateau.vitesse, " nœuds")}{bateau.vitesse ? ` (${ou(bateau.vitesse * 1.852, " km/h")})` : ""}</dd>
         <dt>Cap</dt><dd>{ou(bateau.cap, "°")}</dd>
-        <dt>Destination</dt><dd>{ou(bateau.destination)}</dd>
+        {infos?.pavillon && (<><dt>Pavillon</dt><dd>{infos.pavillon}</dd></>)}
+        {(infos?.longueur || infos?.largeur) && (
+          <><dt>Dimensions</dt><dd>{ou(infos.longueur, " m")} × {ou(infos.largeur, " m")}</dd></>
+        )}
+        {infos?.tirantEau && (<><dt>Tirant d'eau</dt><dd>{ou(infos.tirantEau, " m")}</dd></>)}
+        {infos?.anneeConstruction && (<><dt>Construit en</dt><dd>{infos.anneeConstruction}</dd></>)}
+        {infos?.proprietaire && (<><dt>Propriétaire</dt><dd>{infos.proprietaire}</dd></>)}
+        {infos?.portAttache && (<><dt>Port d'attache</dt><dd>{infos.portAttache}</dd></>)}
+        {infos?.indicatifRadio && (<><dt>Indicatif radio</dt><dd>{infos.indicatifRadio}</dd></>)}
+        {infos?.imo && (<><dt>IMO</dt><dd>{infos.imo}</dd></>)}
+        <dt>MMSI</dt><dd>{bateau.mmsi}</dd>
       </dl>
+      <p className="fiche-note fiche-petit">
+        Trait plein : trajet réel des dernières 24 h. Destination et heure d'arrivée : annoncées par l'équipage.
+      </p>
     </aside>
   );
 }

@@ -30,6 +30,8 @@ type Props = {
   noteAlertes: string | null;
   /** Le lieu surveillé appli fermée, s'il y en a un. */
   veille: { rayonKm: number } | null;
+  /** Dans l'appli Android : la surveillance suit le téléphone partout. */
+  appli: boolean;
   surVeille: () => void;
   noteVeille: string | null;
 };
@@ -40,7 +42,7 @@ const LIGNES_MAX = 30;
 export default function AutourDeMoi({
   rayonKm, surRayon, proches, message, surChoix, surFermer,
   alertes, surAlertes, favorisSeulement, surFavorisSeulement, noteAlertes,
-  veille, surVeille, noteVeille,
+  veille, appli, surVeille, noteVeille,
 }: Props) {
   return (
     <section className="autour" aria-label="Autour de moi">
@@ -91,7 +93,9 @@ export default function AutourDeMoi({
             aria-pressed={veille !== null}
             onClick={surVeille}
           >
-            {veille ? `📍 Veille ici (${veille.rayonKm} km) · Arrêter` : "📍 Me prévenir ici, même appli fermée"}
+            {appli
+              ? (veille ? `📍 Surveillance (${veille.rayonKm} km) · Arrêter` : "📍 Me prévenir partout, même appli fermée")
+              : (veille ? `📍 Veille ici (${veille.rayonKm} km) · Arrêter` : "📍 Me prévenir ici, même appli fermée")}
           </button>
         </div>
       )}

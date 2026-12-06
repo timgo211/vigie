@@ -62,6 +62,16 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
   };
 }
 
+/** Vérifie une liste de déjà-vus venue de l'appli (null si absente ou invalide). */
+export function lireVus(brut: unknown): DejaVus {
+  if (!brut || typeof brut !== "object" || Array.isArray(brut)) return null;
+  const vus: Record<string, number> = {};
+  for (const [id, quand] of Object.entries(brut as Record<string, unknown>).slice(0, 2000)) {
+    if (/^[ab]-[0-9a-z]{1,12}$/.test(id) && typeof quand === "number" && Number.isFinite(quand)) vus[id] = quand;
+  }
+  return vus;
+}
+
 /** Ce qui est dans le rayon du lieu surveillé, au format des alertes. */
 export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux: Bateau[]): Proximite[] {
   const lieu = { latitude: reglages.latitude, longitude: reglages.longitude };

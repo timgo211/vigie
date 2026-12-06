@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lireReglages, OUBLI_MS, prochesDuLieu, tourDeVeille, type ReglagesVeille } from "./veille.ts";
+import { lireReglages, lireVus, OUBLI_MS, prochesDuLieu, tourDeVeille, type ReglagesVeille } from "./veille.ts";
 import type { Avion } from "./avions.ts";
 
 const reglages: ReglagesVeille = {
@@ -43,4 +43,10 @@ test("un avion revenu après l'oubli déclenche une nouvelle alerte", () => {
   assert.equal(tour.messages.length, 1);
   const encore = tourDeVeille(reglages, prochesDuLieu(reglages, [avion("aaa", 48.86)], []), tour.vus, OUBLI_MS + 60_000);
   assert.equal(encore.messages.length, 0);
+});
+
+test("lireVus garde seulement les identifiants valides", () => {
+  assert.equal(lireVus(null), null);
+  assert.equal(lireVus([1, 2]), null);
+  assert.deepEqual(lireVus({ "a-3c6444": 5, "x-pirate": 1, "b-227000000": "hier" }), { "a-3c6444": 5 });
 });
