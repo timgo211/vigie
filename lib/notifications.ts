@@ -7,6 +7,21 @@ export function notificationsPossibles(): boolean {
 }
 
 /**
+ * Explique comment autoriser les notifications à la main, selon le navigateur.
+ * (Samsung Internet n'affiche parfois jamais la question.)
+ */
+export function aideNotifications(cas: "bloquees" | "sans-reponse"): string {
+  const debut = cas === "bloquees"
+    ? "Les notifications de Vigie sont bloquées."
+    : "Le navigateur n'a pas affiché la demande de notifications.";
+  const samsung = typeof navigator !== "undefined" && /SamsungBrowser/i.test(navigator.userAgent);
+  const reglages = samsung
+    ? "Dans Samsung Internet : ≡ → Paramètres → Sites et téléchargements → Notifications (mettre « Demander »), et ≡ → Paramètres → Notifications → Gérer les notifications des sites → Vigie sur Autoriser."
+    : "Dans le navigateur : menu → Paramètres → Paramètres des sites (ou Autorisations du site) → Notifications → Vigie sur Autoriser.";
+  return `${debut} ${reglages} Vérifie aussi Android → Paramètres → Applications → Vigie (et le navigateur) → Notifications activées. Puis ferme et rouvre Vigie, et réessaie.`;
+}
+
+/**
  * Installe le service worker et demande la permission d'envoyer des notifications.
  * Renvoie true si on a le droit d'en envoyer.
  */
@@ -90,14 +105,15 @@ export async function activerVeille(
   try {
     // 1. La permission d'abord, tant que le toucher du bouton est « frais »
     //    (sinon certains navigateurs n'affichent pas la question).
+    if (Notification.permission === "denied") return aideNotifications("bloquees");
     if (Notification.permission !== "granted") {
       etape("1/4 : demande d'autorisation des notifications…");
       const reponse = await avecDelai(
         Promise.resolve(Notification.requestPermission()),
         20_000,
-        "Le navigateur n'a pas affiché la demande de notifications. Autorise-les à la main : menu du navigateur → Paramètres → Sites et téléchargements (ou Autorisations du site) → Notifications → Vigie, puis réessaie.",
+        aideNotifications("sans-reponse"),
       );
-      if (reponse !== "granted") return "Autorise les notifications de Vigie dans les réglages du navigateur, puis réessaie.";
+      if (reponse !== "granted") return aideNotifications("bloquees");
     }
 
     // 2. La clé publique du serveur.
