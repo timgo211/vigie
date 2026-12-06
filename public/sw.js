@@ -5,11 +5,20 @@
 //    `new Notification()` dans la page, il faut passer par ici), y compris
 //    celles envoyées par le serveur quand l'appli est fermée ("push").
 //
+// 3. Démarrer vite : le serveur gratuit (Render) s'endort et met ~30 s à se
+//    réveiller. La page d'accueil et les fichiers de l'appli (/_next/static,
+//    qui ne changent jamais de contenu) sont gardés : la carte s'affiche tout
+//    de suite, pendant que le serveur se réveille pour les données.
+//
 // On ne garde PAS les données (avions, bateaux, trains) en cache :
 // elles doivent toujours être fraîches.
 
 // Changer ce nom quand on modifie la page hors ligne, pour la recharger.
-const CACHE = "vigie-v3";
+const CACHE = "vigie-v4";
+// Page d'accueil et fichiers de l'appli (gardés entre deux versions du cache hors ligne).
+const CACHE_APPLI = "vigie-appli-v1";
+/** Au-delà, la page gardée est trop vieille : on attend le réseau. */
+const AGE_MAX_PAGE_MS = 7 * 24 * 3_600_000;
 // Historique des alertes reçues appli fermée (lu par lib/historique.ts).
 const CACHE_HISTORIQUE = "vigie-historique";
 const ADRESSE_HISTORIQUE = "/historique-push.json";
@@ -26,17 +35,59 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((noms) => Promise.all(noms.filter((n) => n !== CACHE && n !== CACHE_HISTORIQUE).map((n) => caches.delete(n))))
+      .then((noms) => Promise.all(noms.filter((n) => ![CACHE, CACHE_HISTORIQUE, CACHE_APPLI].includes(n)).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
 
-// Ouverture d'une page : on essaie le réseau, et sans réseau la page hors ligne.
-// Les fichiers de la page hors ligne (comme l'icône) viennent du cache s'il n'y a pas de réseau.
+// Ouverture de la page d'accueil : la version gardée tout de suite (si elle a moins
+// de 7 jours), et la nouvelle est téléchargée en même temps pour la prochaine fois.
+async function pageAccueil(requete) {
+  const cache = await caches.open(CACHE_APPLI);
+  const reseau = fetch(requete).then(async (reponse) => {
+    if (reponse.ok) {
+      const copie = new Response(await reponse.clone().blob(), { headers: { ...Object.fromEntries(reponse.headers), "x-vigie-garde": String(Date.now()) } });
+      await cache.put("/", copie);
+    }
+    return reponse;
+  });
+  const gardee = await cache.match("/");
+  const age = gardee ? Date.now() - Number(gardee.headers.get("x-vigie-garde") || 0) : Infinity;
+  if (gardee && age < AGE_MAX_PAGE_MS) {
+    reseau.catch(() => {}); // mise à jour en arrière-plan
+    return gardee;
+  }
+  return reseau.catch(async () => gardee || (await caches.match("/hors-ligne.html")));
+}
+
+// Fichiers de l'appli : leur nom change à chaque version, on peut les garder pour toujours.
+async function fichierAppli(requete) {
+  const cache = await caches.open(CACHE_APPLI);
+  const garde = await cache.match(requete);
+  if (garde) return garde;
+  const reponse = await fetch(requete);
+  if (reponse.ok) cache.put(requete, reponse.clone()).then(() => nettoyer(cache)).catch(() => {});
+  return reponse;
+}
+
+// Les anciennes versions s'accumulent : au-delà de 400 fichiers, on retire les plus anciens.
+async function nettoyer(cache) {
+  const cles = await cache.keys();
+  if (cles.length <= 400) return;
+  await Promise.all(cles.slice(0, cles.length - 300).filter((r) => new URL(r.url).pathname !== "/").map((r) => cache.delete(r)));
+}
+
 self.addEventListener("fetch", (e) => {
-  if (e.request.mode === "navigate") {
+  if (e.request.method !== "GET") return;
+  const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (e.request.mode === "navigate" && url.pathname === "/" && !url.search) {
+    e.respondWith(pageAccueil(e.request));
+  } else if (e.request.mode === "navigate") {
     e.respondWith(fetch(e.request).catch(() => caches.match("/hors-ligne.html")));
-  } else if (FICHIERS.includes(new URL(e.request.url).pathname)) {
+  } else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/textures/")) {
+    e.respondWith(fichierAppli(e.request));
+  } else if (FICHIERS.includes(url.pathname)) {
     e.respondWith(fetch(e.request).catch(() => caches.match(e.request.url)));
   }
   // Tout le reste (données, carte) passe normalement par le réseau.

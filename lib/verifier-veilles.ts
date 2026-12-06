@@ -7,11 +7,15 @@ import { noterVus, oublierVeille, toutesLesVeilles } from "./stockage-veilles.ts
 import { prochesDuLieu, tourDeVeille } from "./veille.ts";
 import { suivreFavoris } from "./sources-favoris.ts";
 import { alertesPassages } from "./sources-passages.ts";
+import { instantane, lieuReplay } from "./replay.ts";
+import { enregistrerInstantane, lieuxReplay } from "./stockage-replay.ts";
+import { lireReglages } from "./veille.ts";
 
 export async function verifierVeilles() {
-  const bilan = { veilles: 0, notifications: 0, erreurs: 0 };
+  const bilan = { veilles: 0, notifications: 0, erreurs: 0, replays: 0 };
   if (!(await veilleConfiguree())) return bilan;
 
+  const lieuxPhotographies = new Set<string>();
   for (const { nom, veille } of await toutesLesVeilles()) {
     bilan.veilles++;
     try {
@@ -22,6 +26,12 @@ export async function verifierVeilles() {
         r.bateaux ? bateauxAutour(r).catch(() => []) : [],
         r.trains ? trainsAutour(r).catch(() => []) : [],
       ]);
+      // Replay : une photo de la zone toutes les 5 minutes (une seule par lieu).
+      const lieu = lieuReplay(r);
+      if (!lieuxPhotographies.has(lieu)) {
+        lieuxPhotographies.add(lieu);
+        await enregistrerInstantane(lieu, instantane(Date.now(), r, r.rayonKm, avions, bateaux, trains)).catch((e) => console.error("Replay :", e));
+      }
       const tour = tourDeVeille(r, prochesDuLieu(r, avions, bateaux, trains), veille.vus, Date.now());
       // Favoris où qu'ils soient : décollage d'un avion, départ d'un bateau.
       const favoris = await suivreFavoris(r, veille.etats ?? {});
@@ -37,6 +47,23 @@ export async function verifierVeilles() {
     } catch (e) {
       console.error("Veille :", e);
       bilan.erreurs++;
+    }
+  }
+  // Lieux de replay demandés depuis l'appli (sans veille dessus) : une photo aussi.
+  for (const l of await lieuxReplay().catch(() => [])) {
+    const lieu = lieuReplay(l);
+    if (lieuxPhotographies.has(lieu)) continue;
+    lieuxPhotographies.add(lieu);
+    const r = lireReglages({ latitude: l.latitude, longitude: l.longitude, rayonKm: l.rayonKm });
+    if (!r) continue;
+    try {
+      const [avions, bateaux, trains] = await Promise.all([
+        avionsAutour(r).catch(() => []), bateauxAutour(r).catch(() => []), trainsAutour(r).catch(() => []),
+      ]);
+      await enregistrerInstantane(lieu, instantane(Date.now(), r, r.rayonKm, avions, bateaux, trains));
+      bilan.replays++;
+    } catch (e) {
+      console.error("Replay :", e);
     }
   }
   return bilan;
