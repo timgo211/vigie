@@ -54,11 +54,11 @@ function Cadre({ style }: { style: StyleCockpit }) {
   } else if (style === "train") {
     dessin = (
       <>
-        <polygon points="0,0 1000,0 1000,170 0,170" fill={CADRE} />
-        <polygon points="0,170 160,170 110,640 0,640" fill={CADRE} />
-        <polygon points="1000,170 840,170 890,640 1000,640" fill={CADRE} />
+        <polygon points="0,0 1000,0 1000,90 0,90" fill={CADRE} />
+        <polygon points="0,90 55,90 35,640 0,640" fill={CADRE} />
+        <polygon points="1000,90 945,90 965,640 1000,640" fill={CADRE} />
         <path d="M0 630 L1000 630 L1000 1000 L0 1000Z" fill={TABLEAU} />
-        <rect x="430" y="168" width="140" height="10" fill="#0f172a" />
+        <rect x="430" y="88" width="140" height="10" fill="#0f172a" />
       </>
     );
   } else {

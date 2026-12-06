@@ -279,16 +279,20 @@ function ajouterDecor3D(carte: CarteMapLibre) {
       },
     }, "objet3d");
   }
-  // Forêts et bois en volume (canopée d'environ 15 m), à partir du zoom 12.
+  // Le ciel (sinon, au-dessus de l'horizon, la carte inclinée laisse un vide blanc).
+  carte.setSky(modeSombre()
+    ? { "sky-color": "#0b1d3a", "horizon-color": "#1e3a5f", "fog-color": "#1f2937", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4, "atmosphere-blend": 0 }
+    : { "sky-color": "#6fa8dc", "horizon-color": "#d6e6f5", "fog-color": "#e4edf5", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4, "atmosphere-blend": 0 });
+  // Forêts et bois en volume (canopée basse), seulement de près (zoom 13).
   if (!carte.getLayer("arbres-3d") && tuilesCarte) {
     carte.addLayer({
-      id: "arbres-3d", type: "fill-extrusion", source: tuilesCarte, "source-layer": "landcover", minzoom: 12,
+      id: "arbres-3d", type: "fill-extrusion", source: tuilesCarte, "source-layer": "landcover", minzoom: 13,
       filter: ["==", ["get", "class"], "wood"],
       paint: {
         "fill-extrusion-color": modeSombre() ? "#1f3d24" : "#5f8f4e",
-        "fill-extrusion-height": 15,
+        "fill-extrusion-height": 10,
         "fill-extrusion-base": 0,
-        "fill-extrusion-opacity": 0.75,
+        "fill-extrusion-opacity": 0.55,
       },
     }, "batiments-3d");
   }
@@ -440,6 +444,17 @@ export default function Carte() {
     if (suivantes !== statsRef.current) { statsRef.current = suivantes; ecrire(CLE_STATS, suivantes); }
   }, [maPosition, avions, bateaux, trains]);
 
+  // Le badge « Powered by Netlify » (ajouté par Netlify sur l'offre gratuite) :
+  // s'il est là, on remonte ce qui est en bas de l'écran (voir globals.css).
+  useEffect(() => {
+    let essais = 0;
+    const minuteur = setInterval(() => {
+      if (document.getElementById("nl-badge-frame")) document.documentElement.classList.add("badge-netlify");
+      if (++essais >= 10) clearInterval(minuteur);
+    }, 1000);
+    return () => clearInterval(minuteur);
+  }, []);
+
   // H. Historique des trajets.
   // Le trajet passé affiché sur la carte (onglet Historique de la fiche).
   const [trajetPasse, setTrajetPasse] = useState<[number, number][] | null>(null);
@@ -512,6 +527,8 @@ export default function Carte() {
     carte.easeTo({ pitch: carte3d ? 55 : 0, duration: 800 });
   }, [carte3d, carteChargee]);
   const vueDemarree = useRef<"3d" | "cockpit" | null>(null);
+  /** Dernière hauteur de relief sûre sous la caméra du cockpit (m). */
+  const solCockpit = useRef(0);
   /** Fin de l'animation d'entrée dans la vue (on ne la coupe pas). */
   const finEntreeVue = useRef(0);
   useEffect(() => {
@@ -575,12 +592,30 @@ export default function Carte() {
         carte.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, premierTexte);
       }
       carte.setLayoutProperty("satellite", "visibility", "visible");
-      const hauteurYeux = estAvion ? Math.max(h, 30) : estTrain ? 4 : 20;
+      // En cockpit, les forêts en volume font de gros blocs verts, et les bâtiments
+      // des murs géants pour un train ou un bateau : on les cache.
+      if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
+      if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", estAvion ? "visible" : "none");
+      // Train et bateau : caméra un peu au-dessus (vue « cabine surélevée ») : on voit plus
+      // loin, et l'image satellite reste nette (elle est floue tout près du sol).
+      const hauteurYeux = estAvion ? Math.max(h, 30) : estTrain ? 40 : 50;
       carte.setMaxPitch(85);
       carte.setMinPitch(0);
       carte.setCenterClampedToGround(false);
       if (pendantEntree) return;
-      const vue_ = carte.calculateCameraOptionsFromCameraLngLatAltRotation([lon, lat], sol + hauteurYeux, cap, estAvion && h > 1000 ? 75 : 82);
+      // La caméra ne doit jamais passer sous le relief : on prend le point le plus haut
+      // autour (et devant). Tant que le relief n'est pas chargé, on attend.
+      const autour = [[0, 0], [0, 300], [0, 800], [200, 0], [-200, 0]].map(([dx, dy]) => {
+        const a = (cap * Math.PI) / 180;
+        const est = dx * Math.cos(a) + dy * Math.sin(a), nord = -dx * Math.sin(a) + dy * Math.cos(a);
+        return carte.queryTerrainElevation([lon + est / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + nord / 111_320]);
+      });
+      const connus = autour.filter((e): e is number => e !== null);
+      // Relief pas encore chargé ici : on garde la dernière hauteur sûre.
+      const solMax = connus.length ? Math.max(sol, ...connus) : Math.max(sol, solCockpit.current);
+      solCockpit.current = solMax;
+      const altitudeCamera = estAvion ? Math.max(sol + hauteurYeux, solMax + 30) : solMax + hauteurYeux;
+      const vue_ = carte.calculateCameraOptionsFromCameraLngLatAltRotation([lon, lat], altitudeCamera, cap, estAvion ? (h > 1000 ? 75 : 80) : 78);
       if (typeof vue_.elevation === "number") carte.setCenterElevation(vue_.elevation);
       // Animation qui dure jusqu'à la prochaine position (5 s) : le mouvement paraît continu.
       carte.easeTo({ center: vue_.center, zoom: vue_.zoom, pitch: vue_.pitch, bearing: vue_.bearing, duration: premiereFois ? 1500 : 4800, easing: (t) => t });
@@ -728,14 +763,18 @@ export default function Carte() {
         { timeout: 10_000 },
       );
 
+      let carteDejaChargee = false;
       // Si le fond de carte ne se charge pas, le dire au lieu d'afficher un écran vide.
       carte.on("error", (e) => {
         console.error("Erreur de la carte :", e.error);
-        if (!carte.isStyleLoaded()) {
+        // (Seulement avant le premier affichage : ensuite, une tuile de relief ou
+        // satellite qui échoue ne veut pas dire que le fond de carte manque.)
+        if (!carte.loaded() && !carteDejaChargee) {
           setErreurs((x) => ({ ...x, carte: "Le fond de carte ne se charge pas. Vérifie ta connexion." }));
         }
       });
 
+      carte.once("load", () => { carteDejaChargee = true; });
       carte.on("load", async () => {
         await ajouterIcone(carte, "avion", "/avion.svg");
         await ajouterIcone(carte, "bateau", "/bateau.svg");
@@ -1074,6 +1113,53 @@ export default function Carte() {
   const avionsVisibles = useMemo(() => filtrerAvions(avions, filtres), [avions, filtres]);
   const bateauxVisibles = useMemo(() => filtrerBateaux(bateaux, filtres), [bateaux, filtres]);
   const trainsVisibles = useMemo(() => filtrerTrains(trains, filtres), [trains, filtres]);
+
+  // V bis. En vue 3D et cockpit : les maquettes des autres appareils autour
+  // (les 40 plus proches), un peu plus petites que celle de l'appareil choisi.
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    const vide: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+    let source = carte.getSource("autres3d") as GeoJSONSource | undefined;
+    if (!vue || !objet3d) { source?.setData(vide); return; }
+    if (!source) {
+      carte.addSource("autres3d", { type: "geojson", data: vide });
+      carte.addLayer({
+        id: "autres3d", type: "fill-extrusion", source: "autres3d",
+        paint: {
+          "fill-extrusion-color": ["get", "couleur"],
+          "fill-extrusion-base": ["get", "bas"],
+          "fill-extrusion-height": ["get", "haut"],
+          "fill-extrusion-opacity": 0.9,
+        },
+      });
+      source = carte.getSource("autres3d") as GeoJSONSource;
+    }
+    const zoom = carte.getZoom();
+    // Rayon autour de l'appareil choisi : plus on est loin (dézoomé), plus il est grand.
+    const rayonKm = Math.min(150, Math.max(3, 40_000 / 2 ** zoom));
+    const choisi = (o: Avion | Bateau | Train) =>
+      ("hex" in o && "hex" in objet3d && o.hex === objet3d.hex) ||
+      ("mmsi" in o && "mmsi" in objet3d && o.mmsi === objet3d.mmsi) ||
+      (!("hex" in o) && !("mmsi" in o) && !("hex" in objet3d) && !("mmsi" in objet3d) && o.id === objet3d.id);
+    const proches = [...avionsVisibles, ...bateauxVisibles, ...trainsVisibles]
+      .filter((o) => !choisi(o))
+      .map((o) => ({ o, d: distanceKm(objet3d, o) }))
+      .filter((x) => x.d <= rayonKm)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 40);
+    const features = proches.flatMap(({ o }) => {
+      const genre = genreObjet(o);
+      const estAvion = "hex" in o;
+      if (estAvion && o.altitude === "sol" && zoom < 12) return []; // avions au sol : seulement de près
+      // Altitude au-dessus du relief affiché (accentué ×1,5) pour les avions.
+      const sol = carte.queryTerrainElevation([o.longitude, o.latitude]) ?? 0;
+      const base = estAvion && typeof o.altitude === "number" ? Math.max(0, o.altitude * 0.3048 - sol / ACCENT_RELIEF) : 0;
+      const couleur = estAvion ? "#fbbf24" : "mmsi" in o ? "#2dd4bf" : o.urbain ? "#db2777" : "#a78bfa";
+      return maquette(genre, o.longitude, o.latitude, o.cap ?? 0, base, agrandissement(genre, zoom, o.latitude, 40), couleur);
+    });
+    source.setData({ type: "FeatureCollection", features });
+  }, [vue, objet3d, avionsVisibles, bateauxVisibles, trainsVisibles, carteChargee]);
   /** Change les filtres détaillés et les retient sur l'appareil. */
   const changerFiltres = useCallback((f: FiltresDetail) => {
     setFiltres(f);
@@ -1495,7 +1581,7 @@ export default function Carte() {
   const messages = [erreurs.carte, erreurs.avions, erreurs.bateaux, erreurs.trains].filter(Boolean);
 
   return (
-    <div className="carte-page">
+    <div className={`carte-page${vue === "cockpit" && objet3d ? " en-cockpit" : ""}`}>
       <div ref={conteneur} className="carte" />
       {vue === "cockpit" && objet3d && (
         <Cockpit
