@@ -15,7 +15,7 @@ function preparer() {
   if (pret) return;
   setVapidDetails(
     // Un contact exigé par les services de notification : l'adresse du site suffit.
-    process.env.VAPID_SUJET ?? "https://vigie-ten-xi.vercel.app",
+    process.env.VAPID_SUJET ?? "https://vigie-2zoc.netlify.app",
     process.env.VAPID_PUBLIC_KEY!,
     process.env.VAPID_PRIVATE_KEY!,
   );
