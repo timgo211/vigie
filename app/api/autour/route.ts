@@ -4,6 +4,8 @@
 import { NextResponse } from "next/server";
 import { avionsAutour, bateauxAutour, trainsAutour } from "@/lib/sources-veille.ts";
 import { lireReglages, lireVus, prochesDuLieu, tourDeVeille } from "@/lib/veille.ts";
+import { suivreFavoris } from "@/lib/sources-favoris.ts";
+import { lireEtats } from "@/lib/suivi-favoris.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -18,5 +20,7 @@ export async function POST(requete: Request) {
     reglages.trains ? trainsAutour(reglages).catch(() => []) : [],
   ]);
   const resultat = tourDeVeille(reglages, prochesDuLieu(reglages, avions, bateaux, trains), lireVus(corps?.vus), Date.now());
-  return NextResponse.json(resultat);
+  // Favoris où qu'ils soient : décollage d'un avion, départ d'un bateau.
+  const favoris = await suivreFavoris(reglages, lireEtats(corps?.etats));
+  return NextResponse.json({ messages: [...favoris.messages, ...resultat.messages], vus: resultat.vus, etats: favoris.etats });
 }

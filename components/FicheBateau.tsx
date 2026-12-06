@@ -1,7 +1,7 @@
 // La fiche d'un bateau, affichée quand on clique dessus.
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { InfosNavire } from "@/lib/navire.ts";
-import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import FicheRepliee, { BoutonPartager, BoutonReduire } from "./FicheRepliee";
 
 type Props = {
   bateau: Bateau;
@@ -53,6 +53,10 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
     <aside className="fiche fiche-avion" aria-label="Fiche du bateau">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
       <BoutonReduire surReduire={surReduire} />
+      <BoutonPartager
+        titre={bateau.nom ?? String(bateau.mmsi)}
+        parametres={{ bateau: bateau.mmsi, lat: bateau.latitude.toFixed(3), lon: bateau.longitude.toFixed(3) }}
+      />
       <button
         className={`fiche-etoile ${favori ? "actif" : ""}`}
         onClick={surFavori}

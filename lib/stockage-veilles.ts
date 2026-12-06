@@ -4,11 +4,12 @@
 import { createHash } from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import type { DejaVus, ReglagesVeille } from "./veille.ts";
+import type { EtatsFavoris } from "./suivi-favoris.ts";
 
 /** Un abonnement aux notifications, tel que le navigateur le donne. */
 export type Abonnement = { endpoint: string; keys: { p256dh: string; auth: string } };
 
-export type Veille = { abonnement: Abonnement; reglages: ReglagesVeille; vus: DejaVus };
+export type Veille = { abonnement: Abonnement; reglages: ReglagesVeille; vus: DejaVus; etats?: EtatsFavoris };
 
 /** Pas plus de veilles que ça (Vigie est à usage personnel). */
 const VEILLES_MAX = Number(process.env.VEILLES_MAX ?? 10);
@@ -34,7 +35,7 @@ export async function enregistrerVeille(abonnement: Abonnement, reglages: Reglag
     avant?.reglages.latitude === reglages.latitude &&
     avant?.reglages.longitude === reglages.longitude &&
     avant?.reglages.rayonKm === reglages.rayonKm;
-  const veille: Veille = { abonnement, reglages, vus: memeLieu ? avant!.vus : null };
+  const veille: Veille = { abonnement, reglages, vus: memeLieu ? avant!.vus : null, etats: avant?.etats ?? {} };
   await store.setJSON(nom, veille);
   return true;
 }
@@ -53,8 +54,8 @@ export async function toutesLesVeilles(): Promise<{ nom: string; veille: Veille 
   return liste.filter((x): x is { nom: string; veille: Veille } => x.veille !== null);
 }
 
-export async function noterVus(nom: string, veille: Veille, vus: Record<string, number>): Promise<void> {
-  await boite().setJSON(nom, { ...veille, vus });
+export async function noterVus(nom: string, veille: Veille, vus: Record<string, number>, etats: EtatsFavoris = veille.etats ?? {}): Promise<void> {
+  await boite().setJSON(nom, { ...veille, vus, etats });
 }
 
 export async function oublierVeille(nom: string): Promise<void> {

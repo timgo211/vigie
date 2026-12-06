@@ -16,9 +16,11 @@ type Props = {
   surFiltresPlus: () => void;
   /** Un filtre détaillé est-il actif ? (le bouton est alors mis en avant) */
   filtresPlusActifs: boolean;
+  /** Ouvre les paramètres (thème, heure calme). */
+  surParametres: () => void;
 };
 
-export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs }: Props) {
+export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs, surParametres }: Props) {
   const bouton = (cle: keyof Calques, libelle: string) => (
     <button
       type="button"
@@ -48,8 +50,9 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
         className={`filtre ${filtresPlusActifs ? "filtre-plus-actif" : ""}`}
         onClick={surFiltresPlus}
       >
-        {filtresPlusActifs ? "⚙ Filtres (actifs)" : "⚙ Filtres"}
+        {filtresPlusActifs ? "🔎 Filtres (actifs)" : "🔎 Filtres"}
       </button>
+      <button type="button" className="filtre" onClick={surParametres} aria-label="Paramètres">⚙</button>
       <Installer />
     </div>
   );

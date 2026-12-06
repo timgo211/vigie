@@ -127,3 +127,16 @@ qui rassemble les horaires ouverts du monde entier et les retards en direct quan
 Ce ne sont pas des positions GPS : la position est **estimée** le long du tracé selon l'heure (`lib/trains-monde.ts`).
 Conditions de Transitous : projet open source et non commercial, `User-Agent` avec un contact, lien vers
 [leurs sources](https://transitous.org/sources/) (dans l'attribution de la carte). Au plus un appel par minute et par zone (`/api/trains-monde`).
+
+## Aéroports et ports
+
+Les listes sont des fichiers fixes dans `public/donnees/` (chargés par la carte à partir du zoom 6) :
+
+- `aeroports.json` : OurAirports (domaine public), grands et moyens aéroports, plus les petits avec vols réguliers, avec leurs pistes ;
+- `ports.json` : UN/LOCODE des Nations unies (licence ODC-PDDL), lieux dont la fonction est « port ».
+
+Pour les mettre à jour, télécharger `airports.csv`, `runways.csv` (github.com/davidmegginson/ourairports-data) et `code-list.csv` (github.com/datasets/un-locode) dans un dossier, puis :
+
+```
+node scripts/donnees-lieux.mjs <dossier>
+```

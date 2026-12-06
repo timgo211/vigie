@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { avionsPresDe, convertirAeroports, convertirPorts, naviresPresDe, nomPays, revetementEnClair } from "./lieux.ts";
+import type { Avion } from "./avions.ts";
+import type { Bateau } from "./bateaux.ts";
+
+const cdg = convertirAeroports([["LFPG", "CDG", "Paris-Charles de Gaulle", 49.0097, 2.5479, 392, "G", "FR", "Paris", 1, "", "", [["09L/27R", 4215, "CON"]]]])[0];
+const havre = convertirPorts([["FRLEH", "Le Havre", 49.4833, 0.1, "FR", "76", "1234----"]])[0];
+
+test("conversion des aéroports et des ports", () => {
+  assert.equal(cdg.iata, "CDG");
+  assert.equal(cdg.pistes[0].longueurM, 4215);
+  assert.equal(cdg.wikipedia, null);
+  assert.deepEqual(havre.aussi, ["gare", "route", "aéroport"]);
+  assert.equal(revetementEnClair("CON"), "béton");
+  assert.equal(nomPays("FR"), "France");
+});
+
+test("avions près d'un aéroport : au sol, à l'atterrissage, au décollage", () => {
+  const a = (hex: string, lat: number, altitude: Avion["altitude"], vitesseVerticale: number | null) =>
+    ({ hex, latitude: lat, longitude: 2.5479, altitude, vitesseVerticale }) as Avion;
+  const liste = avionsPresDe(cdg, [a("sol", 49.01, "sol", null), a("bas", 49.1, 3000, -800), a("monte", 49.05, 4000, 1500), a("haut", 49.05, 35000, 0), a("loin", 50, 3000, 0)]);
+  assert.deepEqual(liste.map((x) => [x.avion.hex, x.mouvement]), [["sol", "au sol"], ["monte", "au décollage"], ["bas", "à l'atterrissage"]]);
+});
+
+test("navires près d'un port : à quai, en approche, au départ", () => {
+  const b = (mmsi: number, lon: number, vitesse: number, cap: number | null) => ({ mmsi, latitude: 49.4833, longitude: lon, vitesse, cap }) as Bateau;
+  const liste = naviresPresDe(havre, [b(1, 0.1, 0, null), b(2, 0.05, 10, 90), b(3, 0.15, 10, 90), b(4, 1, 10, 90)]);
+  assert.deepEqual(liste.map((x) => [x.bateau.mmsi, x.mouvement]).sort((x, y) => Number(x[0]) - Number(y[0])), [[1, "à quai ou au mouillage"], [2, "en approche"], [3, "au départ"]]);
+});

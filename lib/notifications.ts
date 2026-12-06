@@ -66,6 +66,7 @@ export async function notifier(titre: string, corps: string, etiquette: string):
 type Reglages = {
   latitude: number; longitude: number; rayonKm: number;
   avions: boolean; bateaux: boolean; trains: boolean; favorisSeulement: boolean; favoris: string[];
+  calme: unknown; filtres: unknown;
 };
 
 /** Convertit la clé publique (texte base64url) dans le format attendu par le navigateur. */

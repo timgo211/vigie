@@ -25,6 +25,8 @@ export type ReglagesAppli = Omit<ReglagesVeille, "latitude" | "longitude">;
 const ENTRE_DEUX_TOURS_MS = 60_000;
 const CLE_REGLAGES = "vigie-surveillance-appli";
 const CLE_VUS = "vigie-vus-appli";
+/** Dernier état connu des favoris (au sol / en vol…), pour les alertes de départ. */
+const CLE_ETATS = "vigie-etats-favoris-appli";
 
 /** Demande (si besoin) le droit d'afficher des notifications. */
 export async function autorisationAppli(): Promise<boolean> {
@@ -66,11 +68,13 @@ async function tour(latitude: number, longitude: number) {
       data: {
         reglages: { ...reglagesCourants, latitude: Number(latitude.toFixed(4)), longitude: Number(longitude.toFixed(4)) },
         vus: lire<DejaVus>(CLE_VUS, null),
+        etats: lire<Record<string, string>>(CLE_ETATS, {}),
       },
     });
     if (reponse.status !== 200) return;
-    const { messages, vus } = reponse.data as { messages: MessageAlerte[]; vus: Record<string, number> };
+    const { messages, vus, etats } = reponse.data as { messages: MessageAlerte[]; vus: Record<string, number>; etats?: Record<string, string> };
     ecrire(CLE_VUS, vus);
+    if (etats) ecrire(CLE_ETATS, etats);
     for (const m of messages) await notifierAppli(m.titre, m.corps);
     ajouterHistorique(messages);
   } catch (e) {

@@ -4,9 +4,10 @@ import { lireReglages, lireVus, OUBLI_MS, prochesDuLieu, tourDeVeille, type Regl
 import type { Avion } from "./avions.ts";
 import type { Train } from "./trains-monde.ts";
 import { idTrain } from "./alertes.ts";
+import { SANS_FILTRE } from "./filtres.ts";
 
 const reglages: ReglagesVeille = {
-  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, trains: true, favorisSeulement: false, favoris: [],
+  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, trains: true, favorisSeulement: false, favoris: [], calme: null, filtres: SANS_FILTRE,
 };
 const avion = (hex: string, latitude: number): Avion => ({
   hex, indicatif: hex.toUpperCase(), immatriculation: null, type: null,
@@ -64,4 +65,17 @@ test("les trains dans le rayon donnent aussi une alerte", () => {
   assert.ok(proches[0].id in (lireVus({ [proches[0].id]: 1 }) ?? {}));
   const second = tourDeVeille(reglages, proches, {}, 1_000_000);
   assert.match(second.messages[0].corps, /TER 3105/);
+});
+
+test("heure calme : rien n'est envoyé, mais ce qui est là est noté", () => {
+  const calme = { ...reglages, calme: { debut: 0, fin: 1439, fuseau: "UTC" } };
+  const proches = prochesDuLieu(calme, [avion("aaa", 48.86)], []);
+  const r = tourDeVeille(calme, proches, {}, Date.parse("2026-12-06T12:00:00Z"));
+  assert.equal(r.messages.length, 0);
+  assert.ok("a-aaa" in r.vus);
+});
+
+test("les filtres s'appliquent aussi à la veille", () => {
+  const f = { ...reglages, filtres: { ...SANS_FILTRE, compagnie: "AFR" } };
+  assert.deepEqual(prochesDuLieu(f, [avion("afr1", 48.86), avion("ezy2", 48.86)], []).map((p) => p.id), ["a-afr1"]);
 });
