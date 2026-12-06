@@ -1,5 +1,10 @@
-// Route serveur : /api/satellites?groupe=stations (ou visual, gnss)
-// Les éléments orbitaux des satellites, au format JSON, depuis CelesTrak (gratuit).
+// Route serveur : /api/satellites?groupe=stations (ou visual, gnss, weather…)
+// Les éléments orbitaux des satellites, au format JSON.
+//
+// Source principale : la branche « donnees-espace » du dépôt, remplie toutes les
+// 6 heures par GitHub Actions depuis CelesTrak (orbites + pays du catalogue SATCAT).
+// CelesTrak refuse parfois les serveurs d'hébergement : Render n'a donc pas à
+// l'appeler. En secours seulement, on interroge CelesTrak directement.
 //
 // Règles de CelesTrak (celestrak.org/usage-policy.php) :
 //  - ne pas retélécharger le même groupe plus d'une fois toutes les 2 heures ;
@@ -13,7 +18,13 @@ import { boite } from "@/lib/boite.ts";
 export const dynamic = "force-dynamic";
 
 /** Groupes proposés : stations habitées, 100 plus brillants, GPS/Galileo… */
-const GROUPES: Record<string, string> = { stations: "stations", visual: "visual", gnss: "gnss" };
+const GROUPES: Record<string, string> = {
+  stations: "stations", visual: "visual", gnss: "gnss", weather: "weather", science: "science", resource: "resource", geo: "geo",
+};
+/** Fichiers préparés par GitHub Actions (dépôt public). */
+const DONNEES = process.env.DONNEES_ESPACE_URL ?? "https://raw.githubusercontent.com/timgo211/vigie/donnees-espace";
+/** On relit la branche au plus une fois par heure. */
+const RELIRE_MS = 3_600_000;
 const CACHE_MS = 6 * 3_600_000;
 const PAUSE_APRES_ECHEC_MS = 2 * 3_600_000;
 
@@ -39,10 +50,24 @@ export async function GET(requete: Request) {
   if (!GROUPES[groupe]) return NextResponse.json({ erreur: "Groupe inconnu." }, { status: 400 });
   if (process.env.ADSB_DEMO === "1") {
     const { satellitesExemple } = await import("@/lib/exemple-espace.ts");
-    return NextResponse.json({ elements: groupe === "stations" ? satellitesExemple() : [] });
+    return NextResponse.json({ elements: groupe === "stations" ? satellitesExemple().slice(0, 3) : groupe === "gnss" ? satellitesExemple().slice(3) : [] });
   }
   const etat = await lireEtat(groupe);
   const reponse = (e: Etat) => NextResponse.json({ elements: e.elements, date: e.date });
+  if (etat && etat.elements.length > 0 && Date.now() - etat.date < RELIRE_MS) return reponse(etat);
+  // 1) Les fichiers du dépôt (préparés par GitHub Actions).
+  try {
+    const r = await fetch(`${DONNEES}/satellites-${groupe}.json`, { signal: AbortSignal.timeout(15_000), cache: "no-store" });
+    if (!r.ok) throw new Error(`dépôt : ${r.status}`);
+    const elements = await r.json();
+    if (!Array.isArray(elements) || elements.length === 0) throw new Error("dépôt : fichier vide");
+    const nouveau: Etat = { date: Date.now(), elements };
+    await garderEtat(groupe, nouveau);
+    return reponse(nouveau);
+  } catch (e) {
+    console.warn("Satellites (dépôt) :", e instanceof Error ? e.message : e);
+  }
+  // 2) Secours : CelesTrak directement.
   if (etat && etat.elements.length > 0 && Date.now() - etat.date < CACHE_MS) return reponse(etat);
   // Échec récent : on ne redemande pas à CelesTrak avant 2 heures.
   if (etat?.echec && Date.now() - etat.echec.date < PAUSE_APRES_ECHEC_MS) {

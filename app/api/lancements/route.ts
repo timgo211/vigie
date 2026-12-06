@@ -16,7 +16,7 @@ export async function GET() {
   }
   if (cache && Date.now() - cache.date < CACHE_MS) return NextResponse.json({ lancements: cache.lancements });
   try {
-    const r = await fetch("https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=10&mode=normal", {
+    const r = await fetch("https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=30&mode=normal", {
       signal: AbortSignal.timeout(12_000), cache: "no-store",
       headers: { "User-Agent": "Vigie/1.0 (+https://github.com/timgo211/vigie)" },
     });

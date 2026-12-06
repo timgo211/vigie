@@ -395,3 +395,12 @@ html.badge-netlify .maplibregl-ctrl-bottom-right { margin-bottom: 60px; }
 .liste-lancements li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid #374151; }
 .liste-lancements li span { color: #9ca3af; }
 .liste-lancements li.en-vol strong { color: #f87171; }
+.espace-titre { margin: 12px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #9ca3af; }
+.espace-groupes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.espace-panneau .filtre { background: #111827; color: #e5e7eb; border-color: #374151; }
+.espace-panneau .filtre.actif { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.espace-choix { display: grid; gap: 3px; margin: 6px 0; font-size: 13px; }
+.espace-choix span { color: #9ca3af; }
+.espace-choix select { padding: 8px; border-radius: 8px; border: 1px solid #374151; background: #111827; color: #e5e7eb; font-size: 15px; }
+.espace-sources a { color: inherit; }
+.espace-sources { pointer-events: auto; }
