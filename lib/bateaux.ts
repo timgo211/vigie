@@ -1,8 +1,8 @@
 // Ce fichier décrit ce qu'est un "bateau" dans Vigie, et transforme les
-// messages AIS bruts envoyés par AISStream en données simples.
+// messages AIS bruts (format d'Open Waters, compatible AISStream) en données simples.
 //
 // L'AIS est le système radio par lequel les navires annoncent leur position.
-// AISStream envoie deux grandes familles de messages :
+// Le flux envoie deux grandes familles de messages :
 //  - les rapports de position (où est le navire, à quelle vitesse, vers où) ;
 //  - les données statiques (nom, type, destination), envoyées moins souvent.
 // On fusionne les deux pour obtenir une fiche complète.
@@ -25,7 +25,7 @@ export type Bateau = {
   vuLe: number;
 };
 
-/** Forme (simplifiée) d'un message AIS envoyé par AISStream. */
+/** Forme (simplifiée) d'un message AIS reçu du flux. */
 export type MessageAIS = {
   MessageType?: string;
   MetaData?: { MMSI?: number; ShipName?: string; latitude?: number; longitude?: number };
