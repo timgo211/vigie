@@ -10,6 +10,9 @@ import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, type Point } from "@/lib/distance.ts";
+import { messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
+import { lire, ecrire } from "@/lib/memoire-appareil.ts";
+import { notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
@@ -33,6 +36,16 @@ type Selection =
   | { genre: "bateau"; mmsi: number }
   | { genre: "gare"; uic: string }
   | null;
+
+/** Combien de temps un bandeau d'alerte reste affiché. */
+const DUREE_BANDEAU_MS = 6_000;
+
+/** Identifiant d'un avion ou d'un bateau pour les favoris et les alertes. */
+const idAvion = (hex: string) => `a-${hex}`;
+const idBateau = (mmsi: number) => `b-${mmsi}`;
+
+/** Un bandeau d'alerte affiché dans l'appli. */
+type Bandeau = MessageAlerte & { cle: number };
 
 /** Le calque (filtre) dont dépend chaque genre d'élément. */
 const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains" } as const;
@@ -123,6 +136,14 @@ export default function Carte() {
   const [rayonKm, setRayonKm] = useState(25);
   const [maPosition, setMaPosition] = useState<Point | null>(null);
   const [messageAutour, setMessageAutour] = useState<string | null>(null);
+  // Alertes "autour de moi" et favoris (retenus sur l'appareil).
+  const [alertes, setAlertes] = useState(false);
+  const [favorisSeulement, setFavorisSeulement] = useState(false);
+  const [favoris, setFavoris] = useState<Set<string>>(new Set());
+  const [noteAlertes, setNoteAlertes] = useState<string | null>(null);
+  const [bandeaux, setBandeaux] = useState<Bandeau[]>([]);
+  // Ce qui a déjà déclenché une alerte (null = pas encore de premier passage).
+  const dejaSignalesRef = useRef<Set<string> | null>(null);
   // Copie des calques lisible depuis la boucle de rafraîchissement.
   const calquesRef = useRef(calques);
   calquesRef.current = calques;
@@ -443,6 +464,83 @@ export default function Carte() {
     return liste.sort((x, y) => x.distance - y.distance);
   }, [autourActif, maPosition, rayonKm, avions, bateaux, calques]);
 
+  // 7. Réglages retenus sur l'appareil : les relire au démarrage…
+  useEffect(() => {
+    setFavoris(new Set(lire<string[]>("vigie-favoris", [])));
+    setFavorisSeulement(lire("vigie-favoris-seulement", false));
+    // Les alertes restent allumées d'une visite à l'autre.
+    if (lire("vigie-alertes", false)) {
+      setAlertes(true);
+      // Si la permission est déjà accordée, cela réinstalle juste le service worker.
+      if (notificationsPossibles() && Notification.permission === "granted") preparerNotifications();
+    }
+  }, []);
+  /** Ajoute ou retire un favori (et l'enregistre sur l'appareil). */
+  const basculerFavori = useCallback((id: string) => {
+    setFavoris((actuels) => {
+      const suivants = new Set(actuels);
+      if (suivants.has(id)) suivants.delete(id); else suivants.add(id);
+      ecrire("vigie-favoris", [...suivants]);
+      return suivants;
+    });
+  }, []);
+
+  /** Allume ou éteint les alertes (et demande la permission des notifications). */
+  const basculerAlertes = useCallback(async () => {
+    if (alertes) {
+      setAlertes(false);
+      ecrire("vigie-alertes", false);
+      setNoteAlertes(null);
+      return;
+    }
+    setAlertes(true);
+    ecrire("vigie-alertes", true);
+    const autorise = await preparerNotifications();
+    setNoteAlertes(
+      autorise
+        ? "Tu seras prévenu tant que Vigie reste ouvert."
+        : notificationsPossibles()
+          ? "Notifications refusées : les alertes s'afficheront seulement dans l'appli."
+          : "Ton navigateur ne fait pas de notifications : alertes dans l'appli seulement.",
+    );
+  }, [alertes]);
+
+  // 8. Repérer ce qui entre dans le rayon et prévenir.
+  useEffect(() => {
+    // Alertes coupées ou position inconnue : on repart de zéro la prochaine fois.
+    if (!alertes || !autourActif || !maPosition) {
+      dejaSignalesRef.current = null;
+      return;
+    }
+    const liste: Proximite[] = proches.map((p) =>
+      p.genre === "avion"
+        ? { id: idAvion(p.avion.hex), genre: "avion", libelle: p.avion.indicatif || p.avion.immatriculation || p.avion.hex, distance: p.distance }
+        : { id: idBateau(p.bateau.mmsi), genre: "bateau", libelle: p.bateau.nom ?? String(p.bateau.mmsi), distance: p.distance },
+    );
+    // Premier passage : on note ce qui est déjà là, sans prévenir
+    // (sinon on recevrait une alerte pour chaque avion déjà présent).
+    if (dejaSignalesRef.current === null) {
+      dejaSignalesRef.current = new Set(liste.map((p) => p.id));
+      return;
+    }
+    const nouveaux = nouveauxArrivants(liste, dejaSignalesRef.current);
+    const messages = messagesAlerte(nouveaux, favoris, favorisSeulement);
+    if (messages.length === 0) return;
+
+    for (const m of messages) notifier(m.titre, m.corps, m.favori ? m.titre : "vigie-rayon");
+    navigator.vibrate?.(messages.some((m) => m.favori) ? [200, 100, 200] : 150);
+    const nouveauxBandeaux = messages.map((m) => ({ ...m, cle: Math.random() }));
+    setBandeaux((b) => [...b, ...nouveauxBandeaux].slice(-3));
+    setTimeout(() => {
+      setBandeaux((b) => b.filter((x) => !nouveauxBandeaux.includes(x)));
+    }, DUREE_BANDEAU_MS);
+  }, [proches, alertes, autourActif, maPosition, favoris, favorisSeulement]);
+
+  // Changer de rayon ne doit pas déclencher d'alertes pour tout ce qui y était déjà.
+  useEffect(() => {
+    dejaSignalesRef.current = null;
+  }, [rayonKm]);
+
   /** Sélectionner un avion ou un bateau trouvé (recherche ou liste) et le montrer. */
   const montrer = useCallback((r: Resultat, zoomer: boolean) => {
     const point = r.genre === "avion" ? r.avion : r.bateau;
@@ -490,10 +588,44 @@ export default function Carte() {
           message={messageAutour}
           surChoix={(p) => montrer(p, false)}
           surFermer={() => setAutourActif(false)}
+          alertes={alertes}
+          surAlertes={basculerAlertes}
+          favorisSeulement={favorisSeulement}
+          surFavorisSeulement={(oui) => { setFavorisSeulement(oui); ecrire("vigie-favoris-seulement", oui); }}
+          noteAlertes={noteAlertes}
         />
       )}
-      {avionChoisi && <FicheAvion avion={avionChoisi} surFermer={() => setSelection(null)} />}
-      {bateauChoisi && <FicheBateau bateau={bateauChoisi} surFermer={() => setSelection(null)} />}
+      {bandeaux.length > 0 && (
+        <div className="toasts" role="status" aria-live="polite">
+          {bandeaux.map((b) => (
+            <button
+              key={b.cle}
+              type="button"
+              className={`toast ${b.favori ? "favori" : ""}`}
+              onClick={() => setBandeaux((liste) => liste.filter((x) => x.cle !== b.cle))}
+            >
+              <strong>{b.titre}</strong>
+              <span>{b.corps}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {avionChoisi && (
+        <FicheAvion
+          avion={avionChoisi}
+          surFermer={() => setSelection(null)}
+          favori={favoris.has(idAvion(avionChoisi.hex))}
+          surFavori={() => basculerFavori(idAvion(avionChoisi.hex))}
+        />
+      )}
+      {bateauChoisi && (
+        <FicheBateau
+          bateau={bateauChoisi}
+          surFermer={() => setSelection(null)}
+          favori={favoris.has(idBateau(bateauChoisi.mmsi))}
+          surFavori={() => basculerFavori(idBateau(bateauChoisi.mmsi))}
+        />
+      )}
       {gareChoisie && <FicheGare gare={gareChoisie} surFermer={() => setSelection(null)} />}
     </div>
   );
