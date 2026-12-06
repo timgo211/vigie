@@ -23,6 +23,11 @@ import FiltresPlus from "./FiltresPlus";
 import Parametres from "./Parametres";
 import Statistiques, { CLE_STATS } from "./Statistiques";
 import ModeCiel from "./ModeCiel";
+import Spotter, { type ObjetCourant } from "./Spotter";
+import Replay from "./Replay";
+import Classement from "./Classement";
+import type { Observation } from "@/lib/spotter.ts";
+import type { Instantane } from "@/lib/replay.ts";
 import dynamic from "next/dynamic";
 
 import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
@@ -353,6 +358,10 @@ export default function Carte() {
   const [vue, setVue] = useState<"3d" | "cockpit" | null>(null);
   const [ciel, setCiel] = useState(false);
   const [espace, setEspace] = useState(false);
+  // Outils : carnet Spotter, replay 24 h, classement des lieux.
+  const [outil, setOutil] = useState<"menu" | "spotter" | "replay" | "classement" | null>(null);
+  const [observations, setObservations] = useState<Observation[]>([]);
+  const [photoReplay, setPhotoReplay] = useState<Instantane | null>(null);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
@@ -1081,6 +1090,28 @@ export default function Carte() {
           carte.on("mouseleave", calque, () => (carte.getCanvas().style.cursor = ""));
         }
 
+        // Carnet Spotter (points orange) et replay (points violets).
+        carte.addSource("spotter", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        carte.addLayer({
+          id: "spotter", type: "circle", source: "spotter",
+          paint: { "circle-radius": 7, "circle-color": "#f97316", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
+        });
+        carte.on("click", "spotter", () => setOutil("spotter"));
+        carte.addSource("replay", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        carte.addLayer({
+          id: "replay", type: "circle", source: "replay",
+          paint: {
+            "circle-radius": ["match", ["get", "genre"], "avion", 6, 5],
+            "circle-color": ["match", ["get", "genre"], "avion", "#a855f7", "bateau", "#7c3aed", "#c084fc"],
+            "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5,
+          },
+        });
+        carte.addLayer({
+          id: "replay-noms", type: "symbol", source: "replay",
+          layout: { "text-field": ["get", "nom"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.2], "text-optional": true },
+          paint: { "text-color": "#6b21a8", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+        });
+
         setCarteChargee(true);
       });
     })();
@@ -1198,6 +1229,28 @@ export default function Carte() {
   const avionsVisibles = useMemo(() => filtrerAvions(avions, filtres), [avions, filtres]);
   const bateauxVisibles = useMemo(() => filtrerBateaux(bateaux, filtres), [bateaux, filtres]);
   const trainsVisibles = useMemo(() => filtrerTrains(trains, filtres), [trains, filtres]);
+  /** Les lieux dans la partie visible de la carte. */
+  const aeroportsDansVue = <T extends { latitude: number; longitude: number }>(liste: T[]): T[] => {
+    const b = carteRef.current?.getBounds();
+    if (!b) return liste;
+    return liste.filter((x) => b.contains([x.longitude, x.latitude]));
+  };
+  /** L'objet choisi sur la carte, pour préremplir le carnet Spotter. */
+  const objetCourant = useMemo((): ObjetCourant => {
+    if (selection?.genre === "avion") {
+      const a = avions.find((x) => x.hex === selection.hex);
+      return a ? { genre: "avion", objet: a.hex, libelle: a.indicatif || a.immatriculation || a.hex, details: [a.type, a.immatriculation].filter(Boolean).join(" · ") } : null;
+    }
+    if (selection?.genre === "bateau") {
+      const b = bateaux.find((x) => x.mmsi === selection.mmsi);
+      return b ? { genre: "bateau", objet: String(b.mmsi), libelle: b.nom ?? String(b.mmsi), details: [b.type, b.destination && `vers ${b.destination}`].filter(Boolean).join(" · ") } : null;
+    }
+    if (selection?.genre === "train") {
+      const t = trains.find((x) => x.id === selection.id);
+      return t ? { genre: "train", objet: t.id, libelle: t.nom, details: "" } : null;
+    }
+    return null;
+  }, [selection, avions, bateaux, trains]);
 
   // V bis. En vue 3D et cockpit : les maquettes des autres appareils autour
   // (les 40 plus proches), un peu plus petites que celle de l'appareil choisi.
@@ -1630,14 +1683,49 @@ export default function Carte() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [favoris, favorisSeulement, calme, filtres, passages]);
 
+  // Carnet Spotter sur la carte.
+  useEffect(() => {
+    if (!carteChargee) return;
+    (carteRef.current?.getSource("spotter") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: observations.filter((o) => o.latitude !== null && o.longitude !== null).map((o) => ({
+        type: "Feature", geometry: { type: "Point", coordinates: [o.longitude!, o.latitude!] }, properties: { id: o.id, nom: o.libelle },
+      })),
+    });
+  }, [observations, carteChargee]);
+  // Le carnet est lu au démarrage (pour les points), sans ouvrir le panneau.
+  useEffect(() => {
+    import("@/lib/spotter.ts").then((m) => m.lireObservations()).then(setObservations).catch(() => {});
+  }, []);
+
+  // Replay : la photo choisie, dessinée en violet.
+  useEffect(() => {
+    if (!carteChargee) return;
+    const p = photoReplay;
+    const point = (genre: string, nom: string, lat: number, lon: number) => ({
+      type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [lon, lat] }, properties: { genre, nom },
+    });
+    (carteRef.current?.getSource("replay") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: p ? [
+        ...p.a.map(([, lat, lon, , nom]) => point("avion", nom, lat, lon)),
+        ...p.b.map(([, lat, lon, , nom]) => point("bateau", nom, lat, lon)),
+        ...p.tr.map(([, lat, lon, , nom]) => point("train", nom, lat, lon)),
+      ] : [],
+    });
+  }, [photoReplay, carteChargee]);
+
   // Voyant de panne : l'état des sources, toutes les 2 minutes.
+  // Au démarrage, si le serveur met plus de 3 s à répondre, c'est qu'il se réveille : on le dit.
+  const [reveil, setReveil] = useState(false);
   useEffect(() => {
     const lireEtat = () => fetch("/api/etat").then((r) => r.json())
       .then((d: { sources?: { etat: string }[] }) => setPannes((d.sources ?? []).filter((x) => x.etat === "panne").length))
       .catch(() => {});
-    lireEtat();
+    const lent = setTimeout(() => setReveil(true), 3000);
+    lireEtat().finally(() => { clearTimeout(lent); setReveil(false); });
     const minuteur = setInterval(lireEtat, 120_000);
-    return () => clearInterval(minuteur);
+    return () => { clearTimeout(lent); clearInterval(minuteur); };
   }, []);
 
   // Passages de l'ISS, appli ouverte (sans veille : sinon le serveur prévient déjà).
@@ -1763,6 +1851,7 @@ export default function Carte() {
             if (maPosition) carteRef.current?.jumpTo({ center: [maPosition.longitude, maPosition.latitude], zoom: 8 });
           }}
           surEspace={() => setEspace(true)}
+          surOutils={() => setOutil((o) => (o ? null : "menu"))}
           pannes={pannes}
           meteo={meteo}
           surMeteo={() => setMeteo((m) => { ecrire("vigie-meteo", !m); return !m; })}
@@ -1770,7 +1859,10 @@ export default function Carte() {
           filtresPlusActifs={filtresActifs(filtres)}
         />
       </div>
-      {messages.length > 0 && (
+      {reveil && (
+        <div className="bandeau-reveil" role="status">⏳ Le serveur gratuit se réveille (jusqu&apos;à 30 secondes)… La carte arrive tout de suite après.</div>
+      )}
+      {messages.length > 0 && !reveil && (
         <div className="bandeau-erreur" role="alert">
           {messages.map((m) => <p key={m}>{m}</p>)}
         </div>
@@ -1867,6 +1959,60 @@ export default function Carte() {
         />
       )}
       {espace && <Espace surFermer={() => setEspace(false)} moi={maPosition} />}
+      {outil === "menu" && (
+        <section className="filtres-plus outils" aria-label="Outils">
+          <div className="autour-entete">
+            <h2>🧰 Outils</h2>
+            <button className="fiche-fermer" onClick={() => setOutil(null)} aria-label="Fermer">×</button>
+          </div>
+          <button type="button" className="outil" onClick={() => setOutil("spotter")}>📒 <span><strong>Carnet Spotter</strong><small>Noter ce que tu as vu, avec photo et lieu</small></span></button>
+          <button type="button" className="outil" onClick={() => setOutil("replay")}>⏪ <span><strong>Replay 24 h</strong><small>Rejouer la journée autour d&apos;un lieu choisi</small></span></button>
+          <button type="button" className="outil" onClick={() => {
+            setOutil("classement");
+            // Aéroports et ports : chargés à la demande s'ils ne le sont pas encore.
+            if (!lieuxDemandesRef.current) {
+              lieuxDemandesRef.current = true;
+              chargerJSON("/donnees/aeroports.json").then((d) => setAeroports(convertirAeroports(d))).catch(() => { lieuxDemandesRef.current = false; });
+              chargerJSON("/donnees/ports.json").then((d) => setPorts(convertirPorts(d))).catch(() => { lieuxDemandesRef.current = false; });
+            }
+          }}>🏆 <span><strong>Les plus chargés</strong><small>Aéroports et ports les plus actifs dans la zone</small></span></button>
+        </section>
+      )}
+      {outil === "spotter" && (
+        <Spotter
+          courant={objetCourant}
+          moi={maPosition}
+          surChangement={setObservations}
+          surVoir={(o) => { setOutil(null); carteRef.current?.flyTo({ center: [o.longitude!, o.latitude!], zoom: 13 }); }}
+          surFermer={() => setOutil(null)}
+        />
+      )}
+      {outil === "replay" && (
+        <Replay
+          lieuVeille={veille && !dansLAppli() ? veille : null}
+          centreCarte={() => { const c = carteRef.current?.getCenter(); return c ? { latitude: c.lat, longitude: c.lng } : null; }}
+          surInstantane={(p) => {
+            setPhotoReplay(p);
+            // Première photo : centrer la carte sur le lieu de veille.
+            if (p && !photoReplay && (p.a[0] || p.b[0])) {
+              const [, lat, lon] = p.a[0] ?? p.b[0];
+              carteRef.current?.jumpTo({ center: [lon, lat], zoom: Math.max(carteRef.current.getZoom(), 9) });
+            }
+          }}
+          surFermer={() => setOutil(null)}
+        />
+      )}
+      {outil === "classement" && (
+        <Classement
+          aeroports={aeroportsDansVue(aeroports)}
+          ports={aeroportsDansVue(ports)}
+          avions={avionsVisibles}
+          bateaux={bateauxVisibles}
+          surAeroport={(a) => { setOutil(null); setSelection({ genre: "aeroport", id: a.id }); setReplie(false); carteRef.current?.flyTo({ center: [a.longitude, a.latitude], zoom: 11 }); }}
+          surPort={(p) => { setOutil(null); setSelection({ genre: "port", id: p.id }); setReplie(false); carteRef.current?.flyTo({ center: [p.longitude, p.latitude], zoom: 12 }); }}
+          surFermer={() => setOutil(null)}
+        />
+      )}
       {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} />}
       {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (

@@ -416,3 +416,33 @@ html.sombre .filtre-panne { color: #fbbf24; }
 .liste-sources .source-panne .voyant { background: #ef4444; }
 .liste-lancements li.invisible { opacity: 0.6; }
 .liste-lancements li.visible strong { color: #86efac; }
+.bandeau-reveil {
+  position: absolute; top: 110px; left: 50%; transform: translateX(-50%); z-index: 3;
+  max-width: 90%; padding: 10px 16px; background: #eff6ff; color: #1e3a8a;
+  border: 1px solid #bfdbfe; border-radius: 8px; font-size: 14px;
+}
+html.sombre .bandeau-reveil { background: #1e3a8a; color: #dbeafe; border-color: #1d4ed8; }
+
+/* Outils : Spotter, replay, classement. */
+.outils .outil { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px; margin: 6px 0; text-align: left; border: 1px solid #e5e7eb; border-radius: 10px; background: none; color: inherit; font-size: 22px; cursor: pointer; }
+.outils .outil span { display: grid; font-size: 14px; }
+.outils .outil small { color: #6b7280; }
+html.sombre .outils .outil { border-color: #374151; }
+.spotter-liste { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.spotter-liste li { display: flex; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #e5e7eb; }
+html.sombre .spotter-liste li { border-color: #374151; }
+.spotter-liste small { display: block; color: #6b7280; }
+.spotter-liste p { margin: 4px 0; font-size: 14px; }
+.spotter-photo { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; flex: none; }
+.spotter-edition .spotter-photo { width: 100%; height: auto; max-height: 220px; }
+.spotter-edition label { display: grid; gap: 4px; margin: 8px 0; font-size: 14px; }
+.spotter-edition input[type="text"], .spotter-edition textarea { padding: 8px; border-radius: 8px; border: 1px solid #d1d5db; font: inherit; background: inherit; color: inherit; }
+.spotter-bouton-photo { display: inline-block !important; padding: 8px 12px; border: 1px dashed #9ca3af; border-radius: 10px; cursor: pointer; }
+.spotter-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.replay-heure { margin: 8px 0 4px; font-size: 18px; font-weight: 700; }
+.replay-heure small { font-size: 13px; font-weight: 400; color: #6b7280; }
+.replay-curseur { width: 100%; }
+.classement { margin: 10px 0; padding-left: 22px; display: grid; gap: 6px; }
+.classement button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; cursor: pointer; }
+.classement small { display: block; color: #6b7280; font-size: 12px; }
+.classement-nombre { float: right; font-weight: 700; }

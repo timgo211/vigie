@@ -26,11 +26,13 @@ type Props = {
   surCiel: () => void;
   /** Ouvre la vue « Espace » (la Terre, la Lune, les planètes, les satellites). */
   surEspace: () => void;
+  /** Ouvre le menu des outils (Spotter, replay, classement). */
+  surOutils?: () => void;
   /** Nombre de sources de données en panne (voyant sur ⚙). */
   pannes?: number;
 };
 
-export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs, surParametres, meteo, surMeteo, surCiel, surEspace, pannes = 0 }: Props) {
+export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs, surParametres, meteo, surMeteo, surCiel, surEspace, surOutils, pannes = 0 }: Props) {
   const bouton = (cle: keyof Calques, libelle: string) => (
     <button
       type="button"
@@ -66,6 +68,7 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
       <button type="button" className={`filtre ${meteo ? "actif" : ""}`} aria-pressed={meteo} onClick={surMeteo}>🌧 Météo</button>
       <button type="button" className="filtre" onClick={surCiel}>🔭 Ciel</button>
       <button type="button" className="filtre" onClick={surEspace}>🪐 Espace</button>
+      {surOutils && <button type="button" className="filtre" onClick={surOutils}>🧰 Outils</button>}
       <button type="button" className={`filtre ${pannes ? "filtre-panne" : ""}`} onClick={surParametres} aria-label={pannes ? `Paramètres : ${pannes} source(s) en panne` : "Paramètres"}>
         ⚙{pannes ? ` ⚠ ${pannes}` : ""}
       </button>
