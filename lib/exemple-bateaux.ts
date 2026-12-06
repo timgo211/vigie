@@ -1,4 +1,4 @@
-// Bateaux d'exemple, utilisés quand AIS_DEMO=1 (pas besoin de relais ni de clé).
+// Bateaux d'exemple, utilisés quand AIS_DEMO=1 (sans connexion à Open Waters).
 import type { Bateau } from "./bateaux.ts";
 
 const BASE: Omit<Bateau, "vuLe">[] = [
