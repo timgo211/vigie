@@ -16,6 +16,7 @@ import {
 import { passages as calculerPassages, SATELLITES_PASSAGES, type Passage } from "@/lib/passages.ts";
 import { HAUTEUR_PROCHE, OBJETS_PASSAGES, type ChoixPassages } from "@/lib/choix-passages.ts";
 import { imagesParSeconde, pageVisible } from "@/lib/economie.ts";
+import { aRecharger, geometrieMorceau, morceauPour, sousLaCamera, textureMorceau, type Morceau } from "@/lib/terre-hd.ts";
 import { imageSatellite, MAQUETTES, placerMaquette, taillePoints } from "@/lib/maquettes-espace.ts";
 import { activite, auroreIci, latitudeAurore, type MeteoEspace } from "@/lib/meteo-espace.ts";
 
@@ -247,6 +248,36 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
       m.map = t; m.color.set("#ffffff"); m.needsUpdate = true;
       aRedessiner = true;
     });
+    // Terre nette de près : un morceau d'image plus fine sous la caméra (voir lib/terre-hd.ts).
+    let morceau: Morceau | null = null;
+    let chargementMorceau: AbortController | null = null;
+    const maillageMorceau = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshPhongMaterial({ shininess: 12, transparent: true, opacity: 0 }));
+    maillageMorceau.visible = false;
+    terre.add(maillageMorceau);
+    const verifierMorceau = () => {
+      const d = camera.position.length();
+      const { lat, lon } = sousLaCamera(terre, camera);
+      const voulu = morceauPour(lat, lon, d);
+      if (!voulu) { maillageMorceau.visible = false; return; }
+      maillageMorceau.visible = !!morceau && morceau.zoom === voulu.zoom;
+      if (!aRecharger(morceau, voulu)) { maillageMorceau.visible = true; return; }
+      chargementMorceau?.abort();
+      const controle = new AbortController();
+      chargementMorceau = controle;
+      morceau = voulu;
+      textureMorceau(voulu, controle.signal).then((t) => {
+        if (!t || controle.signal.aborted) return;
+        const m = maillageMorceau.material as THREE.MeshPhongMaterial;
+        m.map?.dispose();
+        m.map = t; m.opacity = 1; m.transparent = false; m.needsUpdate = true;
+        maillageMorceau.geometry.dispose();
+        maillageMorceau.geometry = geometrieMorceau(voulu);
+        maillageMorceau.visible = true;
+        aRedessiner = true;
+      }).catch(() => {});
+    };
+    controles.addEventListener("end", verifierMorceau);
+
     // L'atmosphère : un halo bleu.
     scene.add(new THREE.Mesh(
       new THREE.SphereGeometry(1.025, 64, 48),
@@ -409,7 +440,8 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
       if (sat) {
         const p = positionSatellite(sat, maintenant);
         if (p) {
-          repereChoisi.visible = true;
+          // Pas de boule blanche sur une maquette (ISS, Hubble, Tiangong) : elle la cachait.
+          repereChoisi.visible = !maquettes.has(sat.id);
           repereChoisi.position.set(...p.scene);
           setChoisi({ sat, pos: p });
         }
@@ -456,6 +488,7 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
       if (!pageVisible()) return; // appli en arrière-plan : on ne calcule rien
       aRedessiner = true;
       tour++;
+      if (tour % 10 === 0) verifierMorceau(); // la Terre tourne : le morceau net suit
       if (satellitesRef.current.length < 2000 || tour % 3 === 0) mettreAJourSatellites();
       mettreAJourAstres();
     }, 1000);
@@ -508,6 +541,8 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
       // Taille des satellites et des maquettes selon le recul de la caméra.
       matSats.size = taillePoints(camera.position.length(), listeAffichee.length);
       for (const m of maquettes.values()) if (m.pos) placerMaquette(m.objet, m.pos, camera, m.echelle);
+      // Le repère du satellite choisi garde la même petite taille à l'écran.
+      if (repereChoisi.visible) repereChoisi.scale.setScalar(Math.max(0.05, repereChoisi.position.distanceTo(camera.position) * 0.35));
       rendu.render(scene, camera);
       for (const e of etiquettes) {
         e.objet.getWorldPosition(v);

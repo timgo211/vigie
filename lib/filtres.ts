@@ -74,3 +74,28 @@ export function filtrerTrains(trains: Train[], f: FiltresDetail): Train[] {
 export function valeursDistinctes(valeurs: (string | null | undefined)[]): string[] {
   return [...new Set(valeurs.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, "fr"));
 }
+
+/** Les noms des compagnies les plus courantes en Europe (code OACI → nom). */
+export const NOMS_COMPAGNIES: Record<string, string> = {
+  AFR: "Air France", TVF: "Transavia France", TRA: "Transavia", HOP: "Air France Hop", EZY: "easyJet", EJU: "easyJet Europe",
+  EZS: "easyJet Suisse", RYR: "Ryanair", RUK: "Ryanair UK", WZZ: "Wizz Air", VLG: "Vueling", VOE: "Volotea", DLH: "Lufthansa",
+  EWG: "Eurowings", CFG: "Condor", BAW: "British Airways", KLM: "KLM", IBE: "Iberia", SWR: "Swiss", AUA: "Austrian",
+  BEL: "Brussels Airlines", ITY: "ITA Airways", TAP: "TAP Portugal", SAS: "SAS", FIN: "Finnair", AEE: "Aegean",
+  THY: "Turkish Airlines", PGT: "Pegasus", UAE: "Emirates", QTR: "Qatar Airways", ETD: "Etihad", UAL: "United",
+  DAL: "Delta", AAL: "American", ACA: "Air Canada", RAM: "Royal Air Maroc", DAH: "Air Algérie", TAR: "Tunisair",
+  FDX: "FedEx", UPS: "UPS", DHK: "DHL", BCS: "DHL (EAT)", CLX: "Cargolux", ASL: "ASL Airlines", NJE: "NetJets",
+  AIB: "Airbus", FPO: "ASL France", CRL: "Corsair", AFL: "Aeroflot", ICE: "Icelandair", LOT: "LOT", CSA: "Czech Airlines",
+};
+
+/** Le code compagnie d'un indicatif (« AFR1234 » → « AFR »), ou null (vol privé, immatriculation…). */
+export function codeCompagnie(indicatif: string): string | null {
+  const m = /^([A-Z]{3})\d/.exec(indicatif.trim().toUpperCase());
+  return m ? m[1] : null;
+}
+
+/** Les valeurs présentes avec leur nombre, de la plus fréquente à la plus rare. */
+export function compterValeurs(valeurs: (string | null | undefined)[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const v of valeurs) if (v) n.set(v, (n.get(v) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+}

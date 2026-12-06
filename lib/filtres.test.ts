@@ -31,3 +31,16 @@ test("lireFiltres nettoie, filtresActifs détecte, valeursDistinctes trie", () =
   assert.equal(filtresActifs({ ...SANS_FILTRE, typeTrain: "Régional" }), true);
   assert.deepEqual(valeursDistinctes(["Pêche", null, "Cargo", "Pêche"]), ["Cargo", "Pêche"]);
 });
+
+import { codeCompagnie, compterValeurs } from "./filtres.ts";
+
+test("codeCompagnie : AFR1234 → AFR, pas les immatriculations", () => {
+  assert.equal(codeCompagnie("AFR1234"), "AFR");
+  assert.equal(codeCompagnie("ezy34xb"), "EZY");
+  assert.equal(codeCompagnie("FGKAB"), null);
+  assert.equal(codeCompagnie(""), null);
+});
+
+test("compterValeurs : du plus fréquent au plus rare, sans vides", () => {
+  assert.deepEqual(compterValeurs(["A320", null, "B738", "A320", undefined, ""]), [["A320", 2], ["B738", 1]]);
+});

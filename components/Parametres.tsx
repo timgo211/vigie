@@ -20,6 +20,8 @@ type Props = {
   economie: ReglageEconomie;
   economieActive: boolean;
   surEconomie: (r: ReglageEconomie) => void;
+  /** Prévenu quand l'état des sources est relu (pour remettre le voyant ⚠ à jour). */
+  surSources?: (lignes: LigneSource[]) => void;
   surFermer: () => void;
 };
 
@@ -37,10 +39,13 @@ const THEMES: [Theme, string][] = [["auto", "Auto (comme le téléphone)"], ["cl
 /** Le fuseau horaire du téléphone, ex. "Europe/Paris". */
 const fuseau = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Paris";
 
-export default function Parametres({ theme, surTheme, calme, surCalme, choixPassages, surChoixPassages, economie, economieActive, surEconomie, surFermer }: Props) {
+export default function Parametres({ theme, surTheme, calme, surCalme, choixPassages, surChoixPassages, economie, economieActive, surEconomie, surSources, surFermer }: Props) {
   const [sources, setSources] = useState<LigneSource[] | null>(null);
   useEffect(() => {
-    fetch("/api/etat").then((r) => r.json()).then((d: { sources?: LigneSource[] }) => setSources(d.sources ?? [])).catch(() => setSources([]));
+    fetch("/api/etat", { cache: "no-store" }).then((r) => r.json())
+      .then((d: { sources?: LigneSource[] }) => { setSources(d.sources ?? []); surSources?.(d.sources ?? []); })
+      .catch(() => setSources([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <section className="filtres-plus" aria-label="Paramètres">
