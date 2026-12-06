@@ -1,6 +1,6 @@
 # Vigie
 
-Les avions autour de toi, en direct, sur une carte. Les bateaux et les trains viendront ensuite.
+Les avions et les bateaux autour de toi, en direct, sur une carte. Les trains viendront ensuite.
 
 ## Lancer le projet sur ton ordinateur
 
@@ -15,6 +15,22 @@ npm run dev                # lance l'application
 Ouvre ensuite http://localhost:3000 dans ton navigateur.
 
 Pas de connexion à adsb.lol ? Mets `ADSB_DEMO=1` dans `.env.local` pour voir des avions d'exemple.
+Pour des bateaux d'exemple sans relais, mets `AIS_DEMO=1`.
+
+## Les bateaux : le serveur relais
+
+Les bateaux viennent d'[AISStream](https://aisstream.io). AISStream envoie les positions en continu et refuse les connexions directes depuis un navigateur. Un petit serveur, le **relais** (dossier `relais/`), garde donc une connexion ouverte et retient la dernière position de chaque bateau.
+
+1. Crée une clé gratuite sur https://aisstream.io (connexion avec GitHub).
+2. Lance le relais dans un deuxième terminal :
+   ```bash
+   AISSTREAM_API_KEY=ta_cle npm run relais
+   ```
+3. Dans `.env.local`, mets `RELAIS_URL=http://localhost:4000` et `AIS_DEMO=0`.
+
+Par défaut, le relais suit l'Europe et la Méditerranée. Pour une autre zone, règle `AIS_ZONE` (format AISStream, par exemple `[[[30,-30],[72,45]]]`). L'adresse http://localhost:4000/sante montre s'il est connecté.
+
+En production, Vercel ne garde pas de programme allumé en permanence : le relais doit tourner sur un hébergeur qui le permet (un petit serveur ou un service comme Render ou Railway).
 
 ## Les fichiers importants
 
@@ -23,17 +39,23 @@ Pas de connexion à adsb.lol ? Mets `ADSB_DEMO=1` dans `.env.local` pour voir de
 | `app/page.tsx` | La page d'accueil, qui affiche la carte |
 | `app/api/aircraft/route.ts` | La route serveur qui interroge adsb.lol (cache de 5 secondes) |
 | `lib/avions.ts` | Le type `Avion` et la conversion des données d'adsb.lol |
-| `components/CarteAvions.tsx` | La carte et l'actualisation toutes les 5 secondes |
+| `app/api/vessels/route.ts` | La route serveur qui demande les bateaux au relais |
+| `lib/bateaux.ts` | Le type `Bateau` et la lecture des messages AIS |
+| `relais/serveur.ts` | Le serveur relais AISStream |
+| `components/Carte.tsx` | La carte, ses deux calques et l'actualisation toutes les 5 secondes |
+| `components/Filtres.tsx` | Les boutons Avions et Bateaux |
 | `components/FicheAvion.tsx` | La fiche affichée au clic sur un avion |
+| `components/FicheBateau.tsx` | La fiche affichée au clic sur un bateau |
 | `components/RechercheVol.tsx` | La recherche par indicatif de vol |
 
 ## Commandes utiles
 
-- `npm test` : lance les tests de conversion des données.
+- `npm test` : lance les tests (données des avions et des bateaux, relais).
 - `npm run typecheck` : vérifie les types TypeScript.
 - `npm run build` : prépare la version de production.
 
 ## Sources et licences
 
 - Avions : [adsb.lol](https://adsb.lol), licence ODbL 1.0. L'attribution doit rester visible dans l'app.
+- Bateaux : [AISStream](https://aisstream.io), service gratuit en bêta. Ses conditions d'usage commercial restent à confirmer.
 - Fond de carte : [OpenFreeMap](https://openfreemap.org) et © les contributeurs OpenStreetMap.

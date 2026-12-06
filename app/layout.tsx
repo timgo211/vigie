@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Vigie",
-  description: "Les avions autour de vous, en direct.",
+  description: "Les avions et les bateaux autour de vous, en direct.",
 };
 
 export const viewport: Viewport = {

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types lib/*.test.ts"
+    "test": "node --test --experimental-strip-types lib/*.test.ts relais/*.test.ts",
+    "relais": "node --experimental-strip-types relais/serveur.ts"
   },
   "dependencies": {
     "maplibre-gl": "^5.24.1",
@@ -19,6 +20,8 @@
     "@types/node": "^22",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19",
-    "typescript": "^5.9.3"
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3",
+    "ws": "^8.23.1"
   }
 }
