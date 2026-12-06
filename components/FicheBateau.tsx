@@ -13,6 +13,9 @@ type Props = {
   surFavori: () => void;
   /** Fiche réduite en petit bandeau (pendant qu'on bouge la carte) ? */
   replie: boolean;
+  /** Vue 3D (relief, altitude réelle) en cours ? */
+  vue3d?: boolean;
+  surVue3d?: () => void;
   surReduire: () => void;
   surDeplier: () => void;
 };
@@ -33,7 +36,7 @@ function quand(ms: number): string {
   return `${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${heure}`;
 }
 
-export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
+export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue3d, surVue3d }: Props) {
   const titre = bateau.nom ?? "Nom inconnu";
 
   // Fiche réduite : juste l'essentiel, pour laisser la place à la carte.
@@ -120,6 +123,11 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
       <p className="fiche-note fiche-petit">
         Trait plein : trajet réel des dernières 24 h. Destination et heure d'arrivée : annoncées par l'équipage.
       </p>
+      {surVue3d && (
+        <button type="button" className={`filtre bouton-3d ${vue3d ? "actif" : ""}`} onClick={surVue3d}>
+          {vue3d ? "Quitter la vue 3D" : "🏔 Vue 3D (relief)"}
+        </button>
+      )}
     </aside>
   );
 }

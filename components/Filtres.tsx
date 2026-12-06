@@ -18,9 +18,14 @@ type Props = {
   filtresPlusActifs: boolean;
   /** Ouvre les paramètres (thème, heure calme). */
   surParametres: () => void;
+  /** Météo (radar de pluie et vent) affichée ? */
+  meteo: boolean;
+  surMeteo: () => void;
+  /** Ouvre le mode « ce que je vois » (pointer le téléphone vers le ciel). */
+  surCiel: () => void;
 };
 
-export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs, surParametres }: Props) {
+export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs, surParametres, meteo, surMeteo, surCiel }: Props) {
   const bouton = (cle: keyof Calques, libelle: string) => (
     <button
       type="button"
@@ -52,6 +57,8 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
       >
         {filtresPlusActifs ? "🔎 Filtres (actifs)" : "🔎 Filtres"}
       </button>
+      <button type="button" className={`filtre ${meteo ? "actif" : ""}`} aria-pressed={meteo} onClick={surMeteo}>🌧 Météo</button>
+      <button type="button" className="filtre" onClick={surCiel}>🔭 Ciel</button>
       <button type="button" className="filtre" onClick={surParametres} aria-label="Paramètres">⚙</button>
       <Installer />
     </div>

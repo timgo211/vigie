@@ -21,6 +21,10 @@ import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnre
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FiltresPlus from "./FiltresPlus";
 import Parametres from "./Parametres";
+import Statistiques, { CLE_STATS } from "./Statistiques";
+import ModeCiel from "./ModeCiel";
+import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
+import { noterPassages, statsVides, type Stats } from "@/lib/stats.ts";
 import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
 import { dansHeureCalme, type HeureCalme } from "@/lib/calme.ts";
 import FicheAeroport from "./FicheAeroport";
@@ -230,6 +234,11 @@ export default function Carte() {
   const [parametresOuvert, setParametresOuvert] = useState(false);
   const [theme, setTheme] = useState<Theme>("auto");
   const [calme, setCalme] = useState<HeureCalme | null>(null);
+  // Météo (radar de pluie et vent), statistiques, vue 3D.
+  const [meteo, setMeteo] = useState(false);
+  const [statsOuvert, setStatsOuvert] = useState(false);
+  const [vue3d, setVue3d] = useState(false);
+  const [ciel, setCiel] = useState(false);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
@@ -259,6 +268,152 @@ export default function Carte() {
   // Copie des calques lisible depuis la boucle de rafraîchissement.
   const calquesRef = useRef(calques);
   calquesRef.current = calques;
+
+  // M1. Radar de pluie : la dernière image RainViewer, mise à jour toutes les 10 minutes.
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    const enlever = () => {
+      if (carte.getLayer("radar")) carte.removeLayer("radar");
+      if (carte.getSource("radar")) carte.removeSource("radar");
+    };
+    if (!meteo) {
+      enlever();
+      setErreurs((x) => (x.carte?.startsWith("Le radar") ? { ...x, carte: undefined } : x));
+      return;
+    }
+    let actif = true;
+    const charger = () =>
+      fetch(RAINVIEWER_INDEX)
+        .then((r) => r.json())
+        .then((index) => {
+          const tuiles = tuilesRadar(index);
+          if (!actif || !tuiles) return;
+          enlever();
+          carte.addSource("radar", { type: "raster", tiles: [tuiles], tileSize: 256, maxzoom: RADAR_ZOOM_MAX });
+          // Sous le cercle "autour de moi" et tout le reste.
+          carte.addLayer({ id: "radar", type: "raster", source: "radar", paint: { "raster-opacity": 0.6 } }, "autour-fond");
+        })
+        .catch(() => setErreurs((x) => ({ ...x, carte: "Le radar météo ne répond pas pour l'instant." })));
+    charger();
+    const minuteur = setInterval(charger, 10 * 60_000);
+    return () => { actif = false; clearInterval(minuteur); };
+  }, [meteo, carteChargee]);
+
+  // M2. Vent au sol sur une grille de la zone visible (au plus une fois toutes les 2 minutes par zone).
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    const source = carte.getSource("vent") as GeoJSONSource | undefined;
+    if (!meteo) { source?.setData({ type: "FeatureCollection", features: [] }); return; }
+    let derniere = "";
+    let quand = 0;
+    const charger = () => {
+      const b = carte.getBounds();
+      const zone = { latMin: b.getSouth(), latMax: b.getNorth(), lonMin: b.getWest(), lonMax: b.getEast() };
+      const cle = [zone.latMin, zone.latMax, zone.lonMin, zone.lonMax].map((n) => n.toFixed(1)).join(",");
+      if (cle === derniere && Date.now() - quand < 120_000) return;
+      derniere = cle; quand = Date.now();
+      fetch(adresseVent(grille(zone, 4)))
+        .then((r) => r.json())
+        .then((d) => {
+          const vents: Vent[] = convertirVent(d);
+          source?.setData({
+            type: "FeatureCollection",
+            features: vents.map((v) => ({
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [v.longitude, v.latitude] },
+              // La direction donnée est celle d'où vient le vent : la flèche pointe à l'opposé.
+              properties: { vers: (v.direction + 180) % 360, texte: `${v.vitesse} km/h${v.rafales && v.rafales > v.vitesse + 10 ? ` (raf. ${v.rafales})` : ""}` },
+            })),
+          });
+        })
+        .catch(() => {});
+    };
+    charger();
+    carte.on("moveend", charger);
+    return () => { carte.off("moveend", charger); };
+  }, [meteo, carteChargee]);
+
+  // S. Statistiques perso : noter ce qui passe à moins de 25 km de moi.
+  const statsRef = useRef<Stats | null>(null);
+  useEffect(() => {
+    if (!maPosition) return;
+    statsRef.current ??= lire<Stats>(CLE_STATS, statsVides());
+    const suivantes = noterPassages(statsRef.current, maPosition, avions, bateaux, trains);
+    if (suivantes !== statsRef.current) { statsRef.current = suivantes; ecrire(CLE_STATS, suivantes); }
+  }, [maPosition, avions, bateaux, trains]);
+
+  // V. Vue 3D : relief du terrain et l'avion (ou le bateau) à sa vraie altitude.
+  const objet3d =
+    selection?.genre === "avion" ? avions.find((a) => a.hex === selection.hex)
+    : selection?.genre === "bateau" ? bateaux.find((b) => b.mmsi === selection.mmsi)
+    : undefined;
+  const vue3dDemarree = useRef(false);
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    const source = () => carte.getSource("objet3d") as GeoJSONSource | undefined;
+    if (!vue3d || !objet3d) {
+      if (vue3dDemarree.current) {
+        vue3dDemarree.current = false;
+        carte.setTerrain(null);
+        source()?.setData({ type: "FeatureCollection", features: [] });
+        carte.easeTo({ pitch: 0, bearing: 0 });
+      }
+      if (vue3d && !objet3d) setVue3d(false);
+      return;
+    }
+    if (!carte.getSource("relief")) {
+      // Relief gratuit : Terrain Tiles (AWS Open Data, Mapzen), encodage "terrarium".
+      carte.addSource("relief", {
+        type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 15,
+        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+      });
+    }
+    if (!carte.getSource("objet3d")) {
+      carte.addSource("objet3d", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      carte.addLayer({
+        id: "objet3d", type: "fill-extrusion", source: "objet3d",
+        paint: {
+          "fill-extrusion-color": ["get", "couleur"],
+          "fill-extrusion-base": ["get", "bas"],
+          "fill-extrusion-height": ["get", "haut"],
+          "fill-extrusion-opacity": 0.85,
+        },
+      });
+    }
+    carte.setTerrain({ source: "relief", exaggeration: 1 });
+
+    // Un carré de `cote` mètres autour d'un point.
+    const carre = (lon: number, lat: number, cote: number): GeoJSON.Polygon => {
+      const dLat = cote / 2 / 111_320;
+      const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+      return { type: "Polygon", coordinates: [[[lon - dLon, lat - dLat], [lon + dLon, lat - dLat], [lon + dLon, lat + dLat], [lon - dLon, lat + dLat], [lon - dLon, lat - dLat]]] };
+    };
+    const { longitude: lon, latitude: lat } = objet3d;
+    const sol = carte.queryTerrainElevation([lon, lat]) ?? 0;
+    const estAvion = "hex" in objet3d;
+    const altitudeM = estAvion && typeof objet3d.altitude === "number" ? objet3d.altitude * 0.3048 : 0;
+    // Hauteur au-dessus du terrain (l'altitude des avions est mesurée depuis le niveau de la mer).
+    const h = Math.max(0, altitudeM - sol);
+    const traits: GeoJSON.Feature[] = estAvion
+      ? [
+          // Un fil du sol jusqu'à l'avion, puis l'avion (bloc orange).
+          { type: "Feature", properties: { bas: 0, haut: h, couleur: "#94a3b8" }, geometry: carre(lon, lat, 14) },
+          { type: "Feature", properties: { bas: h, haut: h + 45, couleur: "#f59e0b" }, geometry: carre(lon, lat, 140) },
+        ]
+      : [{ type: "Feature", properties: { bas: 0, haut: 25, couleur: "#0d9488" }, geometry: carre(lon, lat, 80) }];
+    source()?.setData({ type: "FeatureCollection", features: traits });
+
+    if (!vue3dDemarree.current) {
+      vue3dDemarree.current = true;
+      carte.easeTo({ center: [lon, lat], zoom: estAvion ? 11 : 13, pitch: 60, bearing: objet3d.cap ?? 0, duration: 1500 });
+    } else if (!carte.isEasing()) {
+      // Suivre l'objet, sans couper une animation en cours (ni l'inclinaison choisie).
+      carte.easeTo({ center: [lon, lat], duration: 800 });
+    }
+  }, [vue3d, objet3d, carteChargee]);
 
   // 0 bis. Lien partagé (?avion=…, ?bateau=…, ?train=… avec lat et lon) : y aller et ouvrir la fiche.
   useEffect(() => {
@@ -308,7 +463,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: false,
-          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
+          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
       );
       carte.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "bottom-right");
@@ -347,6 +502,7 @@ export default function Carte() {
         await ajouterIcone(carte, "train", "/train.svg");
         await ajouterIcone(carte, "aeroport", "/aeroport.svg");
         await ajouterIcone(carte, "port", "/port.svg");
+        await ajouterIcone(carte, "fleche-vent", "/fleche-vent.svg");
 
         // Le style commun du texte affiché sous chaque icône (à partir du zoom 8).
         const texte = (champ: string) => ({
@@ -378,6 +534,19 @@ export default function Carte() {
           id: "moi", type: "circle", source: "autour",
           filter: ["==", ["geometry-type"], "Point"],
           paint: { "circle-radius": 7, "circle-color": "#3b82f6", "circle-stroke-color": "#fff", "circle-stroke-width": 2 },
+        });
+
+        // Vent au sol (météo) : une flèche dans le sens où il souffle, avec sa vitesse.
+        carte.addSource("vent", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        carte.addLayer({
+          id: "vent", type: "symbol", source: "vent",
+          layout: {
+            "icon-image": "fleche-vent", "icon-size": 0.7, "icon-allow-overlap": true,
+            "icon-rotate": ["get", "vers"], "icon-rotation-alignment": "map",
+            "text-field": ["get", "texte"], "text-font": ["Noto Sans Regular"], "text-size": 11,
+            "text-offset": [0, 1.5], "text-optional": true,
+          } as never,
+          paint: peintureTexte,
         });
 
         // Les gares : un point rouge, et leur nom à partir du zoom 10.
@@ -889,6 +1058,7 @@ export default function Carte() {
     setFiltres(lireFiltres(lire<unknown>("vigie-filtres", null)));
     setTheme(themeChoisi());
     setCalme(lire<HeureCalme | null>("vigie-calme", null));
+    setMeteo(lire("vigie-meteo", false));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
     setVeille(lire("vigie-veille", null));
     // Dans l'appli Android : reprendre la surveillance si elle était active.
@@ -1082,6 +1252,13 @@ export default function Carte() {
           autourActif={autourActif}
           surAutour={basculerAutour}
           surFiltresPlus={() => { setHistoriqueOuvert(false); setParametresOuvert(false); setFiltresOuvert((o) => !o); }}
+          surCiel={() => {
+            setCiel(true);
+            // Charger les avions autour de moi (dans tous les sens) avant de lever le téléphone.
+            if (maPosition) carteRef.current?.jumpTo({ center: [maPosition.longitude, maPosition.latitude], zoom: 8 });
+          }}
+          meteo={meteo}
+          surMeteo={() => setMeteo((m) => { ecrire("vigie-meteo", !m); return !m; })}
           surParametres={() => { setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert((o) => !o); }}
           filtresPlusActifs={filtresActifs(filtres)}
         />
@@ -1106,6 +1283,7 @@ export default function Carte() {
           }}
           surFermer={() => setAutourActif(false)}
           surHistorique={() => { setFiltresOuvert(false); setHistoriqueOuvert(true); }}
+          surStats={() => { setFiltresOuvert(false); setHistoriqueOuvert(false); setStatsOuvert(true); }}
           alertes={alertes}
           surAlertes={basculerAlertes}
           favorisSeulement={favorisSeulement}
@@ -1143,6 +1321,8 @@ export default function Carte() {
           replie={replie}
           surReduire={() => setReplie(true)}
           surDeplier={() => setReplie(false)}
+          vue3d={vue3d}
+          surVue3d={() => setVue3d((v) => !v)}
         />
       )}
       {filtresOuvert && (
@@ -1168,6 +1348,15 @@ export default function Carte() {
           surFermer={() => setParametresOuvert(false)}
         />
       )}
+      {ciel && (
+        <ModeCiel
+          moi={maPosition}
+          avions={avionsVisibles}
+          surChoix={(hex) => { setCiel(false); setSelection({ genre: "avion", hex }); setReplie(false); }}
+          surFermer={() => setCiel(false)}
+        />
+      )}
+      {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} />}
       {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (
         <FicheBateau
@@ -1179,6 +1368,8 @@ export default function Carte() {
           replie={replie}
           surReduire={() => setReplie(true)}
           surDeplier={() => setReplie(false)}
+          vue3d={vue3d}
+          surVue3d={() => setVue3d((v) => !v)}
         />
       )}
       {trainChoisi && (
