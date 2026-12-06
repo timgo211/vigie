@@ -6,11 +6,12 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .carte-page { position: fixed; inset: 0; }
 .carte { width: 100%; height: 100%; }
 
-/* Barre de recherche en haut à gauche. */
-.recherche {
+/* En haut à gauche : la recherche, puis les filtres. */
+.barre-haut {
   position: absolute; top: 12px; left: 12px; right: 12px; max-width: 360px;
-  display: flex; flex-wrap: wrap; gap: 6px;
+  display: flex; flex-direction: column; gap: 8px;
 }
+.recherche { display: flex; flex-wrap: wrap; gap: 6px; }
 .recherche input {
   flex: 1; min-width: 0; padding: 10px 12px; font-size: 16px;
   border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
@@ -25,12 +26,22 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
   border-radius: 8px; font-size: 14px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
 }
 
-/* Bandeau d'erreur, en haut au centre. */
+/* Filtres Avions / Bateaux. */
+.filtres { display: flex; gap: 6px; }
+.filtre {
+  padding: 7px 14px; font-size: 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid #d1d5db; background: #fff; color: #6b7280;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+}
+.filtre.actif { background: #1f2937; border-color: #1f2937; color: #fff; }
+
+/* Bandeau d'erreur, sous la barre du haut. */
 .bandeau-erreur {
-  position: absolute; top: 70px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: 110px; left: 50%; transform: translateX(-50%);
   max-width: 90%; padding: 10px 16px; background: #fef2f2; color: #991b1b;
   border: 1px solid #fecaca; border-radius: 8px; font-size: 14px;
 }
+.bandeau-erreur p { margin: 2px 0; }
 
 /* Fiche de l'avion : en bas sur mobile, à droite sur grand écran. */
 .fiche {
