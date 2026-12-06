@@ -31,7 +31,13 @@ Dans le panneau **Autour de moi**, le bouton **🔔 M'alerter** prévient quand 
 
 L'étoile ☆ dans la fiche d'un avion ou d'un bateau en fait un **favori** : il a son alerte à lui, et la case « Favoris seulement » coupe les autres. Favoris et réglages restent sur ton appareil (rien n'est envoyé sur internet).
 
-Limite : les alertes marchent tant que Vigie est ouvert (onglet visible). Pour être prévenu appli fermée, il faudra un serveur qui envoie des notifications « push », pas encore fait.
+### Appli fermée
+
+Une fois les alertes allumées, le bouton **📍 Me prévenir ici, même appli fermée** enregistre ta position du moment comme lieu surveillé (ta maison, par exemple). Appli fermée, le téléphone ne donne pas sa position : c'est donc ce lieu fixe que le serveur vérifie, **toutes les 5 minutes**, pour t'envoyer une notification quand un avion ou un bateau entre dans le rayon. Un même avion ne prévient qu'une fois, sauf s'il revient après plus de 30 minutes d'absence.
+
+Comment ça marche : une tâche planifiée Netlify (`netlify/functions/veille.mts`) lit les lieux surveillés dans Netlify Blobs (stockage gratuit intégré) et envoie les notifications « push ». Le rythme de 5 minutes garde Vigie dans le palier gratuit de Netlify (300 crédits par mois).
+
+Réglages à mettre dans Netlify (Project configuration → Environment variables) : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (créées avec `npx web-push generate-vapid-keys`) et `VAPID_SUJET` (l'adresse du site). Sans elles, le bouton affiche « pas encore configuré ».
 
 ## Installer Vigie sur ton téléphone
 
@@ -69,6 +75,10 @@ Sans réseau, l'appli affiche une page « Pas de réseau » avec un bouton Rées
 | `app/manifest.ts` | Le manifeste qui rend l'appli installable (nom, icône, couleurs) |
 | `components/Installer.tsx` | Le bouton « Installer » (Chrome) |
 | `public/hors-ligne.html` | La page affichée sans réseau |
+| `lib/veille.ts` | Les alertes appli fermée : ce qui entre dans le rayon du lieu surveillé |
+| `lib/verifier-veilles.ts` | Un tour de vérification de tous les lieux surveillés |
+| `netlify/functions/veille.mts` | La tâche planifiée Netlify (toutes les 5 minutes) |
+| `app/api/veille/route.ts` | Allumer ou arrêter la veille d'un téléphone |
 | `lib/memoire-appareil.ts` | Retenir favoris et réglages sur l'appareil |
 
 ## Commandes utiles

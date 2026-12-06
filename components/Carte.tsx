@@ -12,7 +12,7 @@ import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, type Point } from "@/lib/distance.ts";
 import { messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
-import { notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
+import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
@@ -142,6 +142,9 @@ export default function Carte() {
   const [favoris, setFavoris] = useState<Set<string>>(new Set());
   const [noteAlertes, setNoteAlertes] = useState<string | null>(null);
   const [bandeaux, setBandeaux] = useState<Bandeau[]>([]);
+  // Veille appli fermée : le lieu surveillé par le serveur (retenu sur l'appareil).
+  const [veille, setVeille] = useState<{ latitude: number; longitude: number; rayonKm: number } | null>(null);
+  const [noteVeille, setNoteVeille] = useState<string | null>(null);
   // Ce qui a déjà déclenché une alerte (null = pas encore de premier passage).
   const dejaSignalesRef = useRef<Set<string> | null>(null);
   // Copie des calques lisible depuis la boucle de rafraîchissement.
@@ -468,6 +471,7 @@ export default function Carte() {
   useEffect(() => {
     setFavoris(new Set(lire<string[]>("vigie-favoris", [])));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
+    setVeille(lire("vigie-veille", null));
     // Les alertes restent allumées d'une visite à l'autre.
     if (lire("vigie-alertes", false)) {
       setAlertes(true);
@@ -504,6 +508,49 @@ export default function Carte() {
           : "Ton navigateur ne fait pas de notifications : alertes dans l'appli seulement.",
     );
   }, [alertes]);
+
+  /** Les réglages envoyés au serveur pour la veille appli fermée. */
+  const reglagesVeille = useCallback(
+    (lieu: Point, rayon: number, listeFavoris: Set<string>, seulement: boolean) => ({
+      latitude: Number(lieu.latitude.toFixed(4)), // Environ 10 m : inutile d'être plus précis.
+      longitude: Number(lieu.longitude.toFixed(4)),
+      rayonKm: rayon,
+      avions: calques.avions,
+      bateaux: calques.bateaux,
+      favorisSeulement: seulement,
+      favoris: [...listeFavoris],
+    }),
+    [calques.avions, calques.bateaux],
+  );
+
+  /** Allume la veille autour de ma position actuelle, ou l'arrête. */
+  const basculerVeille = useCallback(async () => {
+    if (veille) {
+      await arreterVeille();
+      setVeille(null);
+      ecrire("vigie-veille", null);
+      setNoteVeille("Veille arrêtée.");
+      return;
+    }
+    if (!maPosition) return setNoteVeille("Position inconnue : autorise la localisation.");
+    setNoteVeille("Activation…");
+    const reglages = reglagesVeille(maPosition, rayonKm, favoris, favorisSeulement);
+    const probleme = await activerVeille(reglages).catch(() => "Impossible d'activer la veille pour l'instant.");
+    if (probleme) return setNoteVeille(probleme);
+    const lieu = { latitude: reglages.latitude, longitude: reglages.longitude, rayonKm };
+    setVeille(lieu);
+    ecrire("vigie-veille", lieu);
+    setNoteVeille("C'est noté : ce lieu est vérifié toutes les 5 minutes, même appli fermée.");
+  }, [veille, maPosition, rayonKm, favoris, favorisSeulement, reglagesVeille]);
+
+  // Favoris modifiés pendant une veille : prévenir le serveur (même lieu, même rayon).
+  const premiereSynchro = useRef(true);
+  useEffect(() => {
+    if (premiereSynchro.current) { premiereSynchro.current = false; return; }
+    if (!veille) return;
+    activerVeille(reglagesVeille(veille, veille.rayonKm, favoris, favorisSeulement)).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [favoris, favorisSeulement]);
 
   // 8. Repérer ce qui entre dans le rayon et prévenir.
   useEffect(() => {
@@ -593,6 +640,9 @@ export default function Carte() {
           favorisSeulement={favorisSeulement}
           surFavorisSeulement={(oui) => { setFavorisSeulement(oui); ecrire("vigie-favoris-seulement", oui); }}
           noteAlertes={noteAlertes}
+          veille={veille}
+          surVeille={basculerVeille}
+          noteVeille={noteVeille}
         />
       )}
       {bandeaux.length > 0 && (
