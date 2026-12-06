@@ -2,6 +2,8 @@
 
 Les avions, les bateaux et les trains autour de toi, en direct, sur une carte.
 
+En ligne : **https://vigie-2zoc.netlify.app** (hébergé gratuitement sur Netlify, mis à jour à chaque fusion sur `main`).
+
 ## Lancer le projet sur ton ordinateur
 
 Il te faut [Node.js](https://nodejs.org) version 22 ou plus.
