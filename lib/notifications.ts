@@ -57,31 +57,69 @@ export function pushPossible(): boolean {
   return notificationsPossibles() && "PushManager" in window;
 }
 
+/** Attend une promesse, mais pas plus de `ms` : sinon on lève une erreur lisible. */
+function avecDelai<T>(promesse: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resoudre, rejeter) => {
+    const minuteur = setTimeout(() => rejeter(new Error(message)), ms);
+    promesse.then(
+      (v) => { clearTimeout(minuteur); resoudre(v); },
+      (e) => { clearTimeout(minuteur); rejeter(e); },
+    );
+  });
+}
+
 /**
  * Abonne ce téléphone aux notifications du serveur et enregistre le lieu surveillé.
  * Renvoie null si tout va bien, sinon un message d'erreur à afficher.
+ * Chaque étape a un délai maximum : si le téléphone ne répond pas, on dit
+ * laquelle a bloqué au lieu de rester sur « Activation… ».
  */
 export async function activerVeille(reglages: Reglages): Promise<string | null> {
   if (!pushPossible()) {
     return "Ce navigateur ne reçoit pas les notifications appli fermée. Sur iPhone, installe d'abord Vigie sur l'écran d'accueil.";
   }
-  const reponseCle = await fetch("/api/veille/cle");
-  const { cle, erreur } = await reponseCle.json();
-  if (!reponseCle.ok) return erreur ?? "Serveur indisponible.";
-  if (!(await preparerNotifications())) return "Autorise les notifications de Vigie dans les réglages du téléphone.";
+  try {
+    // 1. La permission d'abord, tant que le toucher du bouton est « frais »
+    //    (sinon certains navigateurs n'affichent pas la question).
+    if (Notification.permission !== "granted") {
+      const reponse = await avecDelai(Notification.requestPermission(), 60_000, "Pas de réponse à la demande de notifications.");
+      if (reponse !== "granted") return "Autorise les notifications de Vigie dans les réglages du navigateur, puis réessaie.";
+    }
 
-  const inscription = await navigator.serviceWorker.ready;
-  const abonnement =
-    (await inscription.pushManager.getSubscription()) ??
-    (await inscription.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleEnOctets(cle) }));
+    // 2. La clé publique du serveur.
+    const reponseCle = await avecDelai(fetch("/api/veille/cle"), 15_000, "Le serveur ne répond pas.");
+    const { cle, erreur } = await reponseCle.json();
+    if (!reponseCle.ok) return erreur ?? "Serveur indisponible.";
 
-  const reponse = await fetch("/api/veille", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ abonnement: abonnement.toJSON(), reglages }),
-  });
-  if (!reponse.ok) return (await reponse.json().catch(() => ({}))).erreur ?? "Impossible d'activer la veille.";
-  return null;
+    // 3. Le service worker, installé et actif.
+    await navigator.serviceWorker.register("/sw.js");
+    const inscription = await avecDelai(navigator.serviceWorker.ready, 15_000, "Le service worker ne démarre pas. Recharge la page et réessaie.");
+
+    // 4. L'abonnement aux notifications (le navigateur contacte Google, Apple ou Mozilla).
+    const abonnement = await avecDelai(
+      (async () =>
+        (await inscription.pushManager.getSubscription()) ??
+        (await inscription.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleEnOctets(cle) })))(),
+      20_000,
+      "Le navigateur n'arrive pas à s'abonner aux notifications. Essaie avec Chrome.",
+    );
+
+    // 5. Enregistrer le lieu surveillé sur le serveur.
+    const reponse = await avecDelai(
+      fetch("/api/veille", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ abonnement: abonnement.toJSON(), reglages }),
+      }),
+      15_000,
+      "Le serveur ne répond pas.",
+    );
+    if (!reponse.ok) return (await reponse.json().catch(() => ({}))).erreur ?? "Impossible d'activer la veille.";
+    return null;
+  } catch (e) {
+    console.error("Veille :", e);
+    return e instanceof Error ? e.message : "Impossible d'activer la veille.";
+  }
 }
 
 /** Arrête la veille de ce téléphone. */
