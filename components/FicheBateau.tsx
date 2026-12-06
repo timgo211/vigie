@@ -87,6 +87,7 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
       )}
 
       <dl>
+        {infos?.statut && (<><dt>Statut</dt><dd>{infos.statut}</dd></>)}
         <dt>Type</dt><dd>{ou(bateau.type)}</dd>
         <dt>Vitesse</dt><dd>{ou(bateau.vitesse, " nœuds")}{bateau.vitesse ? ` (${ou(bateau.vitesse * 1.852, " km/h")})` : ""}</dd>
         <dt>Cap</dt><dd>{ou(bateau.cap, "°")}</dd>
@@ -96,12 +97,22 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
         )}
         {infos?.tirantEau && (<><dt>Tirant d'eau</dt><dd>{ou(infos.tirantEau, " m")}</dd></>)}
         {infos?.anneeConstruction && (<><dt>Construit en</dt><dd>{infos.anneeConstruction}</dd></>)}
+        {infos?.jauge && (<><dt>Jauge brute</dt><dd>{ou(infos.jauge, " t")}</dd></>)}
+        {infos?.portEnLourd && (<><dt>Port en lourd</dt><dd>{ou(infos.portEnLourd, " t")}</dd></>)}
+        {infos?.constructeur && (<><dt>Chantier</dt><dd>{infos.constructeur}</dd></>)}
         {infos?.proprietaire && (<><dt>Propriétaire</dt><dd>{infos.proprietaire}</dd></>)}
+        {infos?.exploitant && infos.exploitant !== infos.proprietaire && (<><dt>Exploitant</dt><dd>{infos.exploitant}</dd></>)}
+        {infos && infos.anciensNoms.length > 0 && (<><dt>Anciens noms</dt><dd>{infos.anciensNoms.join(", ")}</dd></>)}
         {infos?.portAttache && (<><dt>Port d'attache</dt><dd>{infos.portAttache}</dd></>)}
         {infos?.indicatifRadio && (<><dt>Indicatif radio</dt><dd>{infos.indicatifRadio}</dd></>)}
         {infos?.imo && (<><dt>IMO</dt><dd>{infos.imo}</dd></>)}
         <dt>MMSI</dt><dd>{bateau.mmsi}</dd>
+        {infos?.vuLe && (<><dt>Dernier signal</dt><dd>il y a {Math.max(0, Math.round((Date.now() - infos.vuLe) / 60_000))} min</dd></>)}
+        {infos?.premiereFois && (<><dt>Suivi depuis</dt><dd>{new Date(infos.premiereFois).toLocaleDateString("fr-FR")}</dd></>)}
       </dl>
+      {infos?.wikipedia && (
+        <p className="fiche-note"><a href={infos.wikipedia} target="_blank" rel="noreferrer">Article Wikipédia</a></p>
+      )}
       <p className="fiche-note fiche-petit">
         Trait plein : trajet réel des dernières 24 h. Destination et heure d'arrivée : annoncées par l'équipage.
       </p>

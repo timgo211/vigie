@@ -65,7 +65,7 @@ export async function notifier(titre: string, corps: string, etiquette: string):
 /** Les réglages envoyés au serveur (même forme que ReglagesVeille). */
 type Reglages = {
   latitude: number; longitude: number; rayonKm: number;
-  avions: boolean; bateaux: boolean; favorisSeulement: boolean; favoris: string[];
+  avions: boolean; bateaux: boolean; trains: boolean; favorisSeulement: boolean; favoris: string[];
 };
 
 /** Convertit la clé publique (texte base64url) dans le format attendu par le navigateur. */

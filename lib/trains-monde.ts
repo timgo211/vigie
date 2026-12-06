@@ -139,3 +139,122 @@ export function trainsMaintenant(segments: SegmentTrain[], maintenant: number): 
   }
   return [...trains.values()];
 }
+
+/** Un arrêt du train, avec son heure (retard compris) et sa voie. */
+export type ArretTrain = {
+  nom: string;
+  /** Heure de passage (arrivée, ou départ pour le premier arrêt), en ms. */
+  heure: number | null;
+  retardMin: number;
+  voie: string | null;
+  supprime: boolean;
+  /** Position de la gare (pour la dessiner sur la carte), si connue. */
+  longitude: number | null;
+  latitude: number | null;
+};
+
+/** Les détails d'un train (via /api/v6/trip de Transitous). */
+export type DetailsTrain = {
+  operateur: string | null;
+  ligne: string | null;
+  direction: string | null;
+  origine: string | null;
+  terminus: string | null;
+  supprime: boolean;
+  velos: boolean | null;
+  arrets: ArretTrain[];
+  alertes: string[];
+  /** Le tracé complet du voyage, de l'origine au terminus : [longitude, latitude]. */
+  trace: [number, number][];
+};
+
+type PlaceBrute = {
+  name?: string; arrival?: string; departure?: string;
+  scheduledArrival?: string; scheduledDeparture?: string;
+  track?: string; scheduledTrack?: string; cancelled?: boolean;
+  lat?: number; lon?: number;
+};
+
+function arret(p: PlaceBrute | undefined, premier: boolean): ArretTrain | null {
+  if (!p?.name) return null;
+  const reel = Date.parse((premier ? p.departure : p.arrival) ?? p.departure ?? "");
+  const prevu = Date.parse((premier ? p.scheduledDeparture : p.scheduledArrival) ?? p.scheduledDeparture ?? "");
+  return {
+    nom: p.name,
+    heure: Number.isNaN(reel) ? null : reel,
+    retardMin: Number.isNaN(reel) || Number.isNaN(prevu) ? 0 : Math.max(0, Math.round((reel - prevu) / 60_000)),
+    voie: p.track ?? p.scheduledTrack ?? null,
+    supprime: p.cancelled === true,
+    longitude: typeof p.lon === "number" ? p.lon : null,
+    latitude: typeof p.lat === "number" ? p.lat : null,
+  };
+}
+
+/** Pas plus de points que ça dans un tracé envoyé au téléphone. */
+const POINTS_MAX = 1500;
+
+/** Garde un point sur N pour ne pas dépasser POINTS_MAX (en gardant le dernier). */
+export function alleger(trace: [number, number][], max = POINTS_MAX): [number, number][] {
+  if (trace.length <= max) return trace;
+  const pas = Math.ceil(trace.length / max);
+  const garde = trace.filter((_, i) => i % pas === 0);
+  if (garde.at(-1) !== trace.at(-1)) garde.push(trace.at(-1)!);
+  return garde;
+}
+
+/**
+ * Coupe le tracé à la position actuelle du train :
+ * `fait` = de l'origine jusqu'au train, `avenir` = du train jusqu'au terminus.
+ */
+export function couperTrace(
+  trace: [number, number][],
+  ici: { longitude: number; latitude: number },
+): { fait: [number, number][]; avenir: [number, number][] } {
+  const pos: [number, number] = [ici.longitude, ici.latitude];
+  if (trace.length === 0) return { fait: [], avenir: [] };
+  // Le point du tracé le plus proche du train.
+  let meilleur = 0;
+  let ecart = Infinity;
+  trace.forEach((p, i) => {
+    const d = distanceKm({ longitude: p[0], latitude: p[1] }, ici);
+    if (d < ecart) { ecart = d; meilleur = i; }
+  });
+  return { fait: [...trace.slice(0, meilleur + 1), pos], avenir: [pos, ...trace.slice(meilleur + 1)] };
+}
+
+/** Convertit la réponse de /api/v6/trip (un "itinéraire" d'une seule étape). */
+export function convertirDetailsTrain(reponse: unknown): DetailsTrain | null {
+  const legs = (reponse as { legs?: unknown[] } | null)?.legs;
+  if (!Array.isArray(legs) || legs.length === 0) return null;
+  const etapes = legs as {
+    agencyName?: string; routeLongName?: string; routeShortName?: string; headsign?: string;
+    tripFrom?: { name?: string }; tripTo?: { name?: string }; cancelled?: boolean; bikesAllowed?: boolean;
+    from?: PlaceBrute; to?: PlaceBrute; intermediateStops?: PlaceBrute[];
+    alerts?: { headerText?: string }[];
+    legGeometry?: { points?: string; precision?: number };
+  }[];
+  const premiere = etapes[0];
+  const arrets: ArretTrain[] = [];
+  etapes.forEach((e, i) => {
+    if (i === 0) { const a = arret(e.from, true); if (a) arrets.push(a); }
+    for (const s of e.intermediateStops ?? []) { const a = arret(s, false); if (a) arrets.push(a); }
+    const a = arret(e.to, false); if (a) arrets.push(a);
+  });
+  // Le tracé de chaque étape, bout à bout (ligne encodée façon Google).
+  const trace = alleger(etapes.flatMap((e) =>
+    typeof e.legGeometry?.points === "string" ? decoderTrace(e.legGeometry.points, e.legGeometry.precision ?? 5) : [],
+  ));
+  const alertes = [...new Set(etapes.flatMap((e) => (e.alerts ?? []).map((x) => x.headerText?.trim() ?? "").filter(Boolean)))];
+  return {
+    operateur: premiere.agencyName?.trim() || null,
+    ligne: premiere.routeLongName?.trim() || premiere.routeShortName?.trim() || null,
+    direction: premiere.headsign?.trim() || null,
+    origine: premiere.tripFrom?.name ?? arrets[0]?.nom ?? null,
+    terminus: premiere.tripTo?.name ?? arrets.at(-1)?.nom ?? null,
+    supprime: etapes.some((e) => e.cancelled === true),
+    velos: typeof premiere.bikesAllowed === "boolean" ? premiere.bikesAllowed : null,
+    arrets,
+    alertes: alertes.slice(0, 5),
+    trace,
+  };
+}

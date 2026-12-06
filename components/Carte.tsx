@@ -12,8 +12,8 @@ import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, distanceKm, type Point } from "@/lib/distance.ts";
 import { ajouterPositions, orthodromie, routeCoherente, type Historique, type InfosVol } from "@/lib/vol.ts";
 import type { InfosNavire, TraceNavire } from "@/lib/navire.ts";
-import { trainsMaintenant, type SegmentTrain, type Train } from "@/lib/trains-monde.ts";
-import { messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
+import { couperTrace, trainsMaintenant, type DetailsTrain, type SegmentTrain, type Train } from "@/lib/trains-monde.ts";
+import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
@@ -330,7 +330,7 @@ export default function Carte() {
           id: "trajet-avenir", type: "line", source: "trajet",
           filter: ["==", ["get", "partie"], "avenir"],
           layout: { "line-cap": "round" },
-          paint: { "line-color": "#f59e0b", "line-width": 2.5, "line-dasharray": [1.5, 2] },
+          paint: { "line-color": ["coalesce", ["get", "couleur"], "#f59e0b"], "line-width": 2.5, "line-dasharray": [1.5, 2] },
         });
         // Début du vol, de l'aéroport de départ à la première position vue :
         // estimé (route directe), donc en trait clair.
@@ -351,7 +351,7 @@ export default function Carte() {
         carte.addLayer({
           id: "trajet-aeroports", type: "circle", source: "trajet",
           filter: ["==", ["get", "partie"], "aeroport"],
-          paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": "#f59e0b", "circle-stroke-width": 2.5 },
+          paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": ["coalesce", ["get", "couleur"], "#f59e0b"], "circle-stroke-width": 2.5 },
         });
         carte.addLayer({
           id: "trajet-aeroports-noms", type: "symbol", source: "trajet",
@@ -564,9 +564,23 @@ export default function Carte() {
     return () => { actif = false; };
   }, [mmsiChoisi]);
 
+  // 3 bis (trains). Détails du train choisi : arrêts et tracé complet de la voie.
+  const idTrainChoisi = selection?.genre === "train" ? selection.id : null;
+  const [detailsTrain, setDetailsTrain] = useState<DetailsTrain | null>(null);
+  useEffect(() => {
+    setDetailsTrain(null);
+    if (!idTrainChoisi) return;
+    let actif = true;
+    chargerJSON(`/api/train?id=${encodeURIComponent(idTrainChoisi)}`)
+      .then((d: { details: DetailsTrain | null }) => { if (actif) setDetailsTrain(d.details); })
+      .catch(() => {}); // Pas de détails : la fiche garde les infos de base.
+    return () => { actif = false; };
+  }, [idTrainChoisi]);
+
   // 3 ter. Dessiner le trajet : fait (jusqu'à la position actuelle) et à venir.
   const avionDuTrajet = hexChoisi ? avions.find((a) => a.hex === hexChoisi) : undefined;
   const bateauDuTrajet = mmsiChoisi ? bateaux.find((b) => b.mmsi === mmsiChoisi) : undefined;
+  const trainDuTrajet = idTrainChoisi ? trains.find((t) => t.id === idTrainChoisi) : undefined;
   useEffect(() => {
     const source = carteRef.current?.getSource("trajet") as GeoJSONSource | undefined;
     if (!source) return;
@@ -611,8 +625,25 @@ export default function Carte() {
         geometry: { type: "LineString", coordinates: [...navire.trace, [bateauDuTrajet.longitude, bateauDuTrajet.latitude]] },
       });
     }
+    // Train : la vraie voie, parcourue en plein jusqu'au train, le reste en pointillé.
+    if (trainDuTrajet && detailsTrain && detailsTrain.trace.length > 1) {
+      const { fait, avenir } = couperTrace(detailsTrain.trace, trainDuTrajet);
+      const couleur = "#7c3aed";
+      traits.push(
+        { type: "Feature", properties: { partie: "fait", couleur }, geometry: { type: "LineString", coordinates: fait } },
+        { type: "Feature", properties: { partie: "avenir", couleur }, geometry: { type: "LineString", coordinates: avenir } },
+      );
+      // Les gares d'arrêt, avec leur nom.
+      for (const a of detailsTrain.arrets) {
+        if (a.longitude === null || a.latitude === null) continue;
+        traits.push({
+          type: "Feature", properties: { partie: "aeroport", code: a.nom, couleur },
+          geometry: { type: "Point", coordinates: [a.longitude, a.latitude] },
+        });
+      }
+    }
     source.setData({ type: "FeatureCollection", features: traits });
-  }, [avionDuTrajet, vol, bateauDuTrajet, navire, carteChargee]);
+  }, [avionDuTrajet, vol, bateauDuTrajet, navire, trainDuTrajet, detailsTrain, carteChargee]);
 
   // 4. Agrandir l'élément sélectionné.
   useEffect(() => {
@@ -698,9 +729,12 @@ export default function Carte() {
       ...(calques.bateaux ? autourDe(bateaux, maPosition, rayonKm) : []).map(
         (b) => ({ genre: "bateau" as const, bateau: b, distance: b.distance }),
       ),
+      ...(calques.trains ? autourDe(trains, maPosition, rayonKm) : []).map(
+        (t) => ({ genre: "train" as const, train: t, distance: t.distance }),
+      ),
     ];
     return liste.sort((x, y) => x.distance - y.distance);
-  }, [autourActif, maPosition, rayonKm, avions, bateaux, calques]);
+  }, [autourActif, maPosition, rayonKm, avions, bateaux, trains, calques]);
 
   // 7. Réglages retenus sur l'appareil : les relire au démarrage…
   useEffect(() => {
@@ -758,10 +792,11 @@ export default function Carte() {
       rayonKm: rayon,
       avions: calques.avions,
       bateaux: calques.bateaux,
+      trains: calques.trains,
       favorisSeulement: seulement,
       favoris: [...listeFavoris],
     }),
-    [calques.avions, calques.bateaux],
+    [calques.avions, calques.bateaux, calques.trains],
   );
 
   /** Allume la veille autour de ma position actuelle, ou l'arrête. */
@@ -828,7 +863,9 @@ export default function Carte() {
     const liste: Proximite[] = proches.map((p) =>
       p.genre === "avion"
         ? { id: idAvion(p.avion.hex), genre: "avion", libelle: p.avion.indicatif || p.avion.immatriculation || p.avion.hex, distance: p.distance }
-        : { id: idBateau(p.bateau.mmsi), genre: "bateau", libelle: p.bateau.nom ?? String(p.bateau.mmsi), distance: p.distance },
+        : p.genre === "bateau"
+          ? { id: idBateau(p.bateau.mmsi), genre: "bateau", libelle: p.bateau.nom ?? String(p.bateau.mmsi), distance: p.distance }
+          : { id: idTrain(p.train.id), genre: "train", libelle: p.train.nom, distance: p.distance },
     );
     // Premier passage : on note ce qui est déjà là, sans prévenir
     // (sinon on recevrait une alerte pour chaque avion déjà présent).
@@ -901,7 +938,13 @@ export default function Carte() {
           surRayon={setRayonKm}
           proches={proches}
           message={messageAutour}
-          surChoix={(p) => montrer(p, false)}
+          surChoix={(p) => {
+            if (p.genre !== "train") return montrer(p, false);
+            // Un train de la liste : on l'ouvre et on centre la carte dessus.
+            setReplie(false);
+            setSelection({ genre: "train", id: p.train.id });
+            carteRef.current?.easeTo({ center: [p.train.longitude, p.train.latitude] });
+          }}
           surFermer={() => setAutourActif(false)}
           alertes={alertes}
           surAlertes={basculerAlertes}
@@ -957,6 +1000,7 @@ export default function Carte() {
       {trainChoisi && (
         <FicheTrain
           train={trainChoisi}
+          details={detailsTrain}
           surFermer={() => setSelection(null)}
           replie={replie}
           surReduire={() => setReplie(true)}

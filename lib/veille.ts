@@ -9,14 +9,15 @@
 
 import type { Avion } from "./avions.ts";
 import type { Bateau } from "./bateaux.ts";
+import type { Train } from "./trains-monde.ts";
 import { autourDe } from "./distance.ts";
-import { messagesAlerte, type MessageAlerte, type Proximite } from "./alertes.ts";
+import { idTrain, messagesAlerte, type MessageAlerte, type Proximite } from "./alertes.ts";
 
 /** Les rayons acceptés pour une veille, en kilomètres. */
 export const RAYON_MAX_KM = 100;
 
 /**
- * Au bout de ce temps sans être vu dans le rayon, un avion ou un bateau est
+ * Au bout de ce temps sans être vu dans le rayon, un avion, un bateau ou un train est
  * "oublié" : s'il revient plus tard, il déclenchera une nouvelle alerte.
  */
 export const OUBLI_MS = 30 * 60_000;
@@ -28,8 +29,9 @@ export type ReglagesVeille = {
   rayonKm: number;
   avions: boolean;
   bateaux: boolean;
+  trains: boolean;
   favorisSeulement: boolean;
-  /** Identifiants "a-<hex>" et "b-<mmsi>". */
+  /** Identifiants "a-<hex>", "b-<mmsi>" et "t-<code>". */
   favoris: string[];
 };
 
@@ -49,7 +51,7 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   if (!Number.isFinite(rayon) || rayon <= 0 || rayon > RAYON_MAX_KM) return null;
   const favoris = Array.isArray(r.favoris)
-    ? r.favoris.filter((f): f is string => typeof f === "string" && /^[ab]-[0-9a-z]{1,12}$/.test(f)).slice(0, 200)
+    ? r.favoris.filter((f): f is string => typeof f === "string" && /^[abt]-[0-9a-z]{1,12}$/.test(f)).slice(0, 200)
     : [];
   return {
     latitude: lat,
@@ -57,6 +59,7 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
     rayonKm: rayon,
     avions: r.avions !== false,
     bateaux: r.bateaux !== false,
+    trains: r.trains !== false,
     favorisSeulement: r.favorisSeulement === true,
     favoris,
   };
@@ -67,13 +70,13 @@ export function lireVus(brut: unknown): DejaVus {
   if (!brut || typeof brut !== "object" || Array.isArray(brut)) return null;
   const vus: Record<string, number> = {};
   for (const [id, quand] of Object.entries(brut as Record<string, unknown>).slice(0, 2000)) {
-    if (/^[ab]-[0-9a-z]{1,12}$/.test(id) && typeof quand === "number" && Number.isFinite(quand)) vus[id] = quand;
+    if (/^[abt]-[0-9a-z]{1,12}$/.test(id) && typeof quand === "number" && Number.isFinite(quand)) vus[id] = quand;
   }
   return vus;
 }
 
 /** Ce qui est dans le rayon du lieu surveillé, au format des alertes. */
-export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux: Bateau[]): Proximite[] {
+export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux: Bateau[], trains: Train[] = []): Proximite[] {
   const lieu = { latitude: reglages.latitude, longitude: reglages.longitude };
   return [
     ...(reglages.avions ? autourDe(avions, lieu, reglages.rayonKm) : []).map((a): Proximite => ({
@@ -81,6 +84,9 @@ export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux
     })),
     ...(reglages.bateaux ? autourDe(bateaux, lieu, reglages.rayonKm) : []).map((b): Proximite => ({
       id: `b-${b.mmsi}`, genre: "bateau", libelle: b.nom ?? String(b.mmsi), distance: b.distance,
+    })),
+    ...(reglages.trains ? autourDe(trains, lieu, reglages.rayonKm) : []).map((t): Proximite => ({
+      id: idTrain(t.id), genre: "train", libelle: t.nom, distance: t.distance,
     })),
   ];
 }

@@ -8,6 +8,7 @@ export function volExemple(): InfosVol {
     arrivee: { iata: "BER", icao: "EDDB", nom: "Berlin Brandenburg", ville: "Berlin", pays: "Germany", latitude: 52.3514, longitude: 13.4939 },
     modele: "Airbus A320 214",
     proprietaire: "Air France",
+    paysProprietaire: "France",
     photo: null,
     miniature: null,
   };

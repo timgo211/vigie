@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lireReglages, lireVus, OUBLI_MS, prochesDuLieu, tourDeVeille, type ReglagesVeille } from "./veille.ts";
 import type { Avion } from "./avions.ts";
+import type { Train } from "./trains-monde.ts";
+import { idTrain } from "./alertes.ts";
 
 const reglages: ReglagesVeille = {
-  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, favorisSeulement: false, favoris: [],
+  latitude: 48.85, longitude: 2.35, rayonKm: 10, avions: true, bateaux: true, trains: true, favorisSeulement: false, favoris: [],
 };
 const avion = (hex: string, latitude: number): Avion => ({
   hex, indicatif: hex.toUpperCase(), immatriculation: null, type: null,
@@ -49,4 +51,17 @@ test("lireVus garde seulement les identifiants valides", () => {
   assert.equal(lireVus(null), null);
   assert.equal(lireVus([1, 2]), null);
   assert.deepEqual(lireVus({ "a-3c6444": 5, "x-pirate": 1, "b-227000000": "hier" }), { "a-3c6444": 5 });
+});
+
+test("les trains dans le rayon donnent aussi une alerte", () => {
+  const train = { id: "fr:sncf:OCESN3105F:2026-12-06", nom: "TER 3105", latitude: 48.86, longitude: 2.35 } as Train;
+  const loin = { ...train, id: "autre", latitude: 49.5 };
+  const proches = prochesDuLieu(reglages, [], [], [train, loin]);
+  assert.deepEqual(proches.map((p) => p.id), [idTrain(train.id)]);
+  assert.match(proches[0].id, /^t-[0-9a-z]{1,7}$/);
+  assert.equal(prochesDuLieu({ ...reglages, trains: false }, [], [], [train]).length, 0);
+  // L'identifiant court passe la vérification des déjà-vus.
+  assert.ok(proches[0].id in (lireVus({ [proches[0].id]: 1 }) ?? {}));
+  const second = tourDeVeille(reglages, proches, {}, 1_000_000);
+  assert.match(second.messages[0].corps, /TER 3105/);
 });

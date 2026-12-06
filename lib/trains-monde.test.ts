@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertirSegments, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
+import { alleger, convertirDetailsTrain, convertirSegments, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
 
 test("decoderTrace lit l'exemple officiel Google", () => {
   // Exemple de la documentation : (38.5, -120.2), (40.7, -120.95), (43.252, -126.453)
@@ -32,4 +32,42 @@ test("convertirSegments garde les trains et calcule le retard", () => {
   const trains = trainsMaintenant(segments, Date.parse("2026-12-06T13:05:00Z"));
   assert.equal(trains.length, 1);
   assert.equal(trainsMaintenant(segments, Date.parse("2026-12-06T15:00:00Z")).length, 0);
+});
+
+test("convertirDetailsTrain liste les arrêts avec retards et voies", () => {
+  const d = convertirDetailsTrain({
+    legs: [{
+      agencyName: "SNCF Voyageurs", headsign: "Marseille", bikesAllowed: true,
+      tripFrom: { name: "Paris" }, tripTo: { name: "Marseille" },
+      from: { name: "Paris", departure: "2026-12-06T12:05:00Z", scheduledDeparture: "2026-12-06T12:00:00Z", track: "K" },
+      intermediateStops: [{ name: "Lyon", arrival: "2026-12-06T14:10:00Z", scheduledArrival: "2026-12-06T14:00:00Z" }],
+      to: { name: "Marseille", arrival: "2026-12-06T15:30:00Z", scheduledArrival: "2026-12-06T15:30:00Z" },
+      alerts: [{ headerText: "Travaux" }, { headerText: "Travaux" }],
+      legGeometry: { points: "_p~iF~ps|U_ulLnnqC", precision: 5, length: 2 },
+    }],
+  });
+  assert.ok(d);
+  assert.equal(d.arrets.length, 3);
+  assert.equal(d.arrets[0].retardMin, 5);
+  assert.equal(d.arrets[0].voie, "K");
+  assert.equal(d.arrets[1].retardMin, 10);
+  assert.equal(d.velos, true);
+  assert.deepEqual(d.alertes, ["Travaux"]);
+  assert.deepEqual(d.trace, [[-120.2, 38.5], [-120.95, 40.7]]);
+  assert.equal(convertirDetailsTrain({}), null);
+});
+
+test("couperTrace sépare le fait et le reste à la position du train", () => {
+  const trace: [number, number][] = [[0, 0], [0, 1], [0, 2], [0, 3]];
+  const { fait, avenir } = couperTrace(trace, { longitude: 0.01, latitude: 1.1 });
+  assert.deepEqual(fait, [[0, 0], [0, 1], [0.01, 1.1]]);
+  assert.deepEqual(avenir, [[0.01, 1.1], [0, 2], [0, 3]]);
+});
+
+test("alleger réduit un tracé trop long en gardant les bouts", () => {
+  const long = Array.from({ length: 5000 }, (_, i): [number, number] => [i, 0]);
+  const court = alleger(long, 1000);
+  assert.ok(court.length <= 1001);
+  assert.deepEqual(court[0], [0, 0]);
+  assert.deepEqual(court.at(-1), [4999, 0]);
 });

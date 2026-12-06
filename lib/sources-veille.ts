@@ -1,4 +1,4 @@
-// Côté serveur : charger avions et bateaux autour du lieu surveillé.
+// Côté serveur : charger avions, bateaux et trains autour du lieu surveillé.
 import { convertirAvions, type Avion } from "./avions.ts";
 import { avionsAutourDe } from "./sources-avions.ts";
 import { bateauxDansZone, type Bateau } from "./bateaux.ts";
@@ -6,6 +6,8 @@ import { avionsExemple } from "./exemple.ts";
 import { bateauxExemple } from "./exemple-bateaux.ts";
 import { convertirOpenWaters, limiterZone } from "./openwaters.ts";
 import type { ReglagesVeille } from "./veille.ts";
+import { segmentsDansZone } from "./sources-trains-monde.ts";
+import { trainsMaintenant, type Train } from "./trains-monde.ts";
 
 const API_BATEAUX = process.env.AIS_API_URL ?? "https://ais.openwaters.io";
 const DELAI_MAX_MS = 8_000;
@@ -35,4 +37,17 @@ export async function bateauxAutour(r: ReglagesVeille): Promise<Bateau[]> {
   const a = (n: number) => n.toFixed(2);
   const donnees = await lireJSON(`${API_BATEAUX}/v1/vessels?bbox=${a(zone.latMin)},${a(zone.lonMin)},${a(zone.latMax)},${a(zone.lonMax)}`);
   return convertirOpenWaters(donnees);
+}
+
+/** Les trains en mouvement (position estimée) dans un carré autour du lieu. */
+export async function trainsAutour(r: ReglagesVeille): Promise<Train[]> {
+  const dLat = r.rayonKm / 111;
+  const dLon = dLat / Math.cos((r.latitude * Math.PI) / 180);
+  const zone = {
+    latMin: Math.max(-90, r.latitude - dLat), latMax: Math.min(90, r.latitude + dLat),
+    lonMin: Math.max(-180, r.longitude - dLon), lonMax: Math.min(180, r.longitude + dLon),
+  };
+  // Zoom à peu près équivalent à ce que montrerait la carte pour ce rayon.
+  const zoom = r.rayonKm <= 25 ? 10 : r.rayonKm <= 50 ? 9 : 8;
+  return trainsMaintenant(await segmentsDansZone(zone, zoom), Date.now());
 }

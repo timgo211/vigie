@@ -22,6 +22,18 @@ export type InfosNavire = {
   proprietaire: string | null;
   portAttache: string | null;
   photo: string | null;
+  /** Statut de navigation annoncé (en route, au mouillage, à quai…). */
+  statut: string | null;
+  /** Dernier message reçu (ms) et première fois vu par le réseau (ms). */
+  vuLe: number | null;
+  premiereFois: number | null;
+  /** Jauge brute et port en lourd (tonnes). */
+  jauge: number | null;
+  portEnLourd: number | null;
+  constructeur: string | null;
+  exploitant: string | null;
+  anciensNoms: string[];
+  wikipedia: string | null;
 };
 
 /** Le trajet réel : liste de [longitude, latitude], du plus ancien au plus récent. */
@@ -31,10 +43,12 @@ type ReponseDetail = {
   properties?: {
     flag?: string; callsign?: string; imo?: number; destination?: string; eta?: string;
     draught?: number; length?: number; beam?: number; near?: string;
+    nav_status?: number; seen?: string; first_seen?: string;
     to_bow?: number; to_stern?: number; to_port?: number; to_starboard?: number;
     particulars?: {
       length?: number; beam?: number; year_built?: number; owner?: string; operator?: string;
-      home_port?: string; image?: string;
+      home_port?: string; image?: string; gross_tonnage?: number; deadweight?: number;
+      builder?: string; former_names?: string[]; wikipedia?: string;
     };
   };
 } | null;
@@ -44,6 +58,18 @@ type ReponseTrace = { geometry?: { type?: string; coordinates?: unknown } | null
 /** Un nombre positif, ou null (l'AIS met souvent 0 pour "inconnu"). */
 function positif(n: number | undefined): number | null {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Statuts de navigation AIS en clair. */
+const STATUTS: Record<number, string> = {
+  0: "En route (moteur)", 1: "Au mouillage", 2: "Non manœuvrant", 3: "Manœuvre restreinte",
+  4: "Gêné par son tirant d'eau", 5: "À quai", 6: "Échoué", 7: "En pêche", 8: "En route (voile)",
+  14: "Signal de détresse (AIS-SART)",
+};
+
+function date(texte: string | undefined): number | null {
+  const d = texte ? Date.parse(texte) : NaN;
+  return Number.isNaN(d) ? null : d;
 }
 
 /** "FR" → "🇫🇷 FR" (un code pays à 2 lettres devient un drapeau). */
@@ -91,9 +117,18 @@ export function convertirDetail(reponse: ReponseDetail, maintenant = Date.now())
     eta: Number.isNaN(eta) ? null : corrigerAnnee(eta, maintenant),
     pres: p.near?.trim() || null,
     anneeConstruction: positif(r.year_built),
-    proprietaire: r.owner?.trim() || r.operator?.trim() || null,
+    proprietaire: r.owner?.trim() || null,
     portAttache: r.home_port?.trim() || null,
     photo: r.image && /^https:\/\//.test(r.image) ? r.image : null,
+    statut: typeof p.nav_status === "number" ? (STATUTS[p.nav_status] ?? null) : null,
+    vuLe: date(p.seen),
+    premiereFois: date(p.first_seen),
+    jauge: positif(r.gross_tonnage),
+    portEnLourd: positif(r.deadweight),
+    constructeur: r.builder?.trim() || null,
+    exploitant: r.operator?.trim() || null,
+    anciensNoms: Array.isArray(r.former_names) ? r.former_names.filter((n) => typeof n === "string").slice(-5) : [],
+    wikipedia: r.wikipedia && /^https:\/\//.test(r.wikipedia) ? r.wikipedia : null,
   };
 }
 
