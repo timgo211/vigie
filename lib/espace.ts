@@ -1,0 +1,203 @@
+// La vue « Espace » : la Terre, la Lune, les planètes, les satellites et les
+// lancements de fusées. Ce fichier ne contient que des calculs (testables sans
+// réseau ni écran) ; l'affichage 3D est dans components/Espace.tsx.
+//
+// Sources :
+//  - positions de la Lune, du Soleil et des planètes : astronomy-engine (calcul local) ;
+//  - satellites : éléments orbitaux de CelesTrak (gratuit), propagés avec satellite.js ;
+//  - lancements : Launch Library 2 de The Space Devs (gratuit, 15 demandes/heure).
+import * as Astronomy from "astronomy-engine";
+import { json2satrec, propagate, gstime, eciToGeodetic, degreesLat, degreesLong, type OMMJsonObject, type SatRec } from "satellite.js";
+
+/** Rayon de la Terre (km) : l'unité de la scène 3D. */
+export const RAYON_TERRE_KM = 6371;
+const KM_PAR_UA = 149_597_870.7;
+
+/**
+ * Repère de la scène : équatorial (axe des pôles vers le haut).
+ * Équatorial (x, y, z) → scène (x, z, -y), en rayons terrestres.
+ */
+export function versScene(x: number, y: number, z: number, echelle = 1): [number, number, number] {
+  return [x * echelle, z * echelle, -y * echelle];
+}
+
+/** Angle de rotation de la Terre (temps sidéral de Greenwich, en radians). */
+export function rotationTerre(date: Date): number {
+  return gstime(date);
+}
+
+/** Direction (unitaire, repère de la scène) d'un astre vu depuis la Terre, et sa distance en km. */
+function directionAstre(corps: Astronomy.Body, date: Date): { dir: [number, number, number]; distanceKm: number } {
+  const v = Astronomy.GeoVector(corps, date, true);
+  const n = Math.hypot(v.x, v.y, v.z);
+  return { dir: versScene(v.x / n, v.y / n, v.z / n), distanceKm: n * KM_PAR_UA };
+}
+
+export type Astre = { nom: string; dir: [number, number, number]; distanceKm: number; couleur: string; rayonKm: number };
+
+const PLANETES: { corps: Astronomy.Body; nom: string; couleur: string; rayonKm: number }[] = [
+  { corps: Astronomy.Body.Mercury, nom: "Mercure", couleur: "#a8a29e", rayonKm: 2440 },
+  { corps: Astronomy.Body.Venus, nom: "Vénus", couleur: "#fde68a", rayonKm: 6052 },
+  { corps: Astronomy.Body.Mars, nom: "Mars", couleur: "#f97316", rayonKm: 3390 },
+  { corps: Astronomy.Body.Jupiter, nom: "Jupiter", couleur: "#fbbf24", rayonKm: 69911 },
+  { corps: Astronomy.Body.Saturn, nom: "Saturne", couleur: "#fcd34d", rayonKm: 58232 },
+  { corps: Astronomy.Body.Uranus, nom: "Uranus", couleur: "#67e8f9", rayonKm: 25362 },
+  { corps: Astronomy.Body.Neptune, nom: "Neptune", couleur: "#60a5fa", rayonKm: 24622 },
+];
+
+/** Soleil, Lune et planètes à la date donnée (directions réelles). */
+export function astres(date: Date): { soleil: Astre; lune: Astre; planetes: Astre[] } {
+  const s = directionAstre(Astronomy.Body.Sun, date);
+  const l = directionAstre(Astronomy.Body.Moon, date);
+  return {
+    soleil: { nom: "Soleil", ...s, couleur: "#fde047", rayonKm: 696_340 },
+    lune: { nom: "Lune", ...l, couleur: "#d4d4d8", rayonKm: 1737 },
+    planetes: PLANETES.map((p) => ({ nom: p.nom, ...directionAstre(p.corps, date), couleur: p.couleur, rayonKm: p.rayonKm })),
+  };
+}
+
+/** Phase de la Lune en clair (d'après l'angle Soleil-Lune). */
+export function phaseLune(date: Date): string {
+  const a = Astronomy.MoonPhase(date); // 0 = nouvelle, 90 = premier quartier, 180 = pleine…
+  if (a < 22.5 || a >= 337.5) return "Nouvelle lune";
+  if (a < 67.5) return "Premier croissant";
+  if (a < 112.5) return "Premier quartier";
+  if (a < 157.5) return "Gibbeuse croissante";
+  if (a < 202.5) return "Pleine lune";
+  if (a < 247.5) return "Gibbeuse décroissante";
+  if (a < 292.5) return "Dernier quartier";
+  return "Dernier croissant";
+}
+
+// ---------- Satellites ----------
+
+export type Satellite = { id: number; nom: string; groupe: string; satrec: SatRec };
+
+/** Les éléments orbitaux (format JSON « OMM » de CelesTrak) → satellites prêts à calculer. */
+export function lireSatellites(elements: unknown, groupe: string): Satellite[] {
+  if (!Array.isArray(elements)) return [];
+  const liste: Satellite[] = [];
+  for (const e of elements as OMMJsonObject[]) {
+    try {
+      const satrec = json2satrec(e);
+      if (satrec.error) continue;
+      liste.push({ id: Number(e.NORAD_CAT_ID), nom: String(e.OBJECT_NAME ?? "").trim(), groupe, satrec });
+    } catch { /* élément illisible : on l'ignore */ }
+  }
+  return liste;
+}
+
+export type PositionSatellite = {
+  /** Position dans la scène (rayons terrestres). */
+  scene: [number, number, number];
+  altitudeKm: number;
+  vitesseKms: number;
+  latitude: number;
+  longitude: number;
+};
+
+/** Où est le satellite à cette date (null si le calcul échoue, ex. satellite retombé). */
+export function positionSatellite(sat: Satellite, date: Date): PositionSatellite | null {
+  const r = propagate(sat.satrec, date);
+  if (!r || typeof r.position !== "object" || !r.position || typeof r.velocity !== "object" || !r.velocity) return null;
+  const p = r.position, v = r.velocity;
+  if (![p.x, p.y, p.z].every(Number.isFinite)) return null;
+  const geo = eciToGeodetic(p, gstime(date));
+  return {
+    scene: versScene(p.x, p.y, p.z, 1 / RAYON_TERRE_KM),
+    altitudeKm: geo.height,
+    vitesseKms: Math.hypot(v.x, v.y, v.z),
+    latitude: degreesLat(geo.latitude),
+    longitude: degreesLong(geo.longitude),
+  };
+}
+
+/** L'orbite du satellite sur un tour (points de la scène), pour la dessiner. */
+export function orbite(sat: Satellite, date: Date, points = 120): [number, number, number][] {
+  // Période en minutes : 2π / mouvement moyen (radians par minute).
+  const periodeMin = (2 * Math.PI) / sat.satrec.no;
+  const trace: [number, number, number][] = [];
+  for (let i = 0; i <= points; i++) {
+    const p = positionSatellite(sat, new Date(date.getTime() + (i / points) * periodeMin * 60_000));
+    if (p) trace.push(p.scene);
+  }
+  return trace;
+}
+
+/** Point de la surface (lat, lon en degrés) dans le repère TOURNANT de la Terre (scène, rayon 1). */
+export function pointTerre(latitude: number, longitude: number, rayon = 1): [number, number, number] {
+  const la = (latitude * Math.PI) / 180, lo = (longitude * Math.PI) / 180;
+  return versScene(Math.cos(la) * Math.cos(lo) * rayon, Math.cos(la) * Math.sin(lo) * rayon, Math.sin(la) * rayon);
+}
+
+// ---------- Lancements ----------
+
+export type Lancement = {
+  id: string;
+  nom: string;
+  fusee: string | null;
+  operateur: string | null;
+  /** Heure prévue (ms). */
+  date: number;
+  statut: string;
+  /** La fusée vole en ce moment. */
+  enVol: boolean;
+  pas: string | null;
+  lieu: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  mission: string | null;
+  orbite: string | null;
+  image: string | null;
+};
+
+const STATUTS: Record<string, string> = {
+  Go: "Prêt (feu vert)", TBC: "À confirmer", TBD: "Date à préciser", Hold: "En attente",
+  "In Flight": "En vol", Success: "Réussi", Failure: "Échec", "Partial Failure": "Échec partiel",
+};
+
+function nombre(v: unknown): number | null {
+  const n = typeof v === "string" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
+/** Lit la réponse de Launch Library 2 (/launches/upcoming/ ou /launches/). */
+export function convertirLancements(reponse: unknown): Lancement[] {
+  const resultats = (reponse as { results?: Record<string, unknown>[] } | null)?.results ?? [];
+  const liste: Lancement[] = [];
+  for (const r of resultats) {
+    const date = Date.parse(String(r.net ?? ""));
+    if (Number.isNaN(date) || typeof r.id !== "string") continue;
+    const statut = (r.status ?? {}) as { abbrev?: string; name?: string };
+    const pad = (r.pad ?? {}) as { name?: string; latitude?: unknown; longitude?: unknown; location?: { name?: string } };
+    const mission = (r.mission ?? null) as { name?: string; description?: string; orbit?: { abbrev?: string; name?: string } } | null;
+    const fusee = (r.rocket as { configuration?: { full_name?: string; name?: string } } | undefined)?.configuration;
+    const image = r.image as string | { image_url?: string; thumbnail_url?: string } | null | undefined;
+    liste.push({
+      id: r.id,
+      nom: String(r.name ?? ""),
+      fusee: fusee?.full_name ?? fusee?.name ?? null,
+      operateur: (r.launch_service_provider as { name?: string } | undefined)?.name ?? null,
+      date,
+      statut: STATUTS[statut.abbrev ?? ""] ?? statut.name ?? "Prévu",
+      enVol: statut.abbrev === "In Flight",
+      pas: pad.name ?? null,
+      lieu: pad.location?.name ?? null,
+      latitude: nombre(pad.latitude),
+      longitude: nombre(pad.longitude),
+      mission: mission?.description ?? mission?.name ?? null,
+      orbite: mission?.orbit?.name ?? mission?.orbit?.abbrev ?? null,
+      image: typeof image === "string" ? image : image?.thumbnail_url ?? image?.image_url ?? null,
+    });
+  }
+  return liste.sort((a, b) => a.date - b.date);
+}
+
+/** « dans 2 j 3 h », « dans 12 min », « il y a 5 min ». */
+export function compteARebours(date: number, maintenant = Date.now()): string {
+  const ecart = date - maintenant;
+  const abs = Math.abs(ecart);
+  const j = Math.floor(abs / 86_400_000), h = Math.floor((abs % 86_400_000) / 3_600_000), m = Math.floor((abs % 3_600_000) / 60_000);
+  const texte = j > 0 ? `${j} j ${h} h` : h > 0 ? `${h} h ${m} min` : `${m} min`;
+  return ecart >= 0 ? `dans ${texte}` : `il y a ${texte}`;
+}

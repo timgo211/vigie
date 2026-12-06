@@ -354,3 +354,44 @@ html.badge-netlify .maplibregl-ctrl-bottom-right { margin-bottom: 60px; }
 @media (min-width: 700px) {
   html.badge-netlify .fiche { bottom: auto; }
 }
+
+/* Vue « Espace » : la Terre dans l'espace, la Lune, les planètes et les satellites. */
+.espace { position: fixed; inset: 0; z-index: 20; background: #000; color: #e5e7eb; overflow: hidden; }
+.espace-scene { position: absolute; inset: 0; touch-action: none; }
+.espace-scene canvas { display: block; }
+.espace-etiquettes { position: absolute; inset: 0; pointer-events: none; }
+.espace-etiquette {
+  position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000; transform: translate(8px, -50%);
+}
+.espace-etiquette.planete { color: #cbd5e1; font-size: 11px; }
+.espace-etiquette.iss { color: #f472b6; font-weight: 700; }
+.espace-haut {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 10px 12px; background: linear-gradient(rgb(0 0 0 / 0.7), transparent);
+}
+.espace-haut .filtre { background: rgb(17 24 39 / 0.85); color: #e5e7eb; border-color: #374151; }
+.espace-haut .filtre.actif { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.espace-note {
+  position: absolute; left: 12px; right: 12px; bottom: 40px; margin: 0; font-size: 12px;
+  color: #cbd5e1; text-shadow: 0 0 3px #000; pointer-events: none;
+}
+.espace-sources { position: absolute; left: 12px; right: 12px; bottom: 6px; margin: 0; font-size: 10px; color: #6b7280; pointer-events: none; }
+.espace-panneau {
+  position: absolute; left: 12px; right: 12px; bottom: 100px; max-height: 55vh; overflow-y: auto;
+  padding: 14px 16px; background: rgb(17 24 39 / 0.92); color: #e5e7eb; border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
+}
+@media (min-width: 700px) {
+  .espace-panneau { left: auto; right: 12px; top: 70px; bottom: auto; width: 320px; }
+}
+.espace-panneau h2 { margin: 0 0 10px; font-size: 18px; }
+.espace-panneau dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+.espace-panneau dt { color: #9ca3af; }
+.espace-panneau dd { margin: 0; font-weight: 600; }
+.espace-panneau .fiche-fermer, .espace-panneau .fiche-note { color: #9ca3af; }
+.espace-panneau a { color: #93c5fd; }
+.liste-lancements { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 13px; }
+.liste-lancements li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid #374151; }
+.liste-lancements li span { color: #9ca3af; }
+.liste-lancements li.en-vol strong { color: #f87171; }

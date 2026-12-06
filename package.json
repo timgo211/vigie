@@ -15,12 +15,15 @@
     "@capacitor/core": "^8.6.3",
     "@capacitor/local-notifications": "^8.3.1",
     "@netlify/blobs": "^11.1.12",
+    "astronomy-engine": "^2.1.19",
     "fflate": "^0.8.3",
     "gtfs-realtime-bindings": "^2.2.0",
     "maplibre-gl": "^5.24.1",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "satellite.js": "^6.0.2",
+    "three": "^0.187.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
@@ -29,6 +32,7 @@
     "@types/node": "^22",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "@types/web-push": "^3.6.4",
     "typescript": "^5.9.3"
   }
