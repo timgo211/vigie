@@ -6,6 +6,7 @@ import { avionsAutour, bateauxAutour, trainsAutour } from "@/lib/sources-veille.
 import { lireReglages, lireVus, prochesDuLieu, tourDeVeille } from "@/lib/veille.ts";
 import { suivreFavoris } from "@/lib/sources-favoris.ts";
 import { lireEtats } from "@/lib/suivi-favoris.ts";
+import { alertesPassages } from "@/lib/sources-passages.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -22,5 +23,7 @@ export async function POST(requete: Request) {
   const resultat = tourDeVeille(reglages, prochesDuLieu(reglages, avions, bateaux, trains), lireVus(corps?.vus), Date.now());
   // Favoris où qu'ils soient : décollage d'un avion, départ d'un bateau.
   const favoris = await suivreFavoris(reglages, lireEtats(corps?.etats));
-  return NextResponse.json({ messages: [...favoris.messages, ...resultat.messages], vus: resultat.vus, etats: favoris.etats });
+  // Passages visibles de l'ISS au-dessus de la position (si demandé).
+  const ciel = await alertesPassages(reglages, resultat.vus, Date.now()).catch(() => ({ messages: [], vus: resultat.vus }));
+  return NextResponse.json({ messages: [...favoris.messages, ...resultat.messages, ...ciel.messages], vus: ciel.vus, etats: favoris.etats });
 }

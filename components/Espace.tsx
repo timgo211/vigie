@@ -13,8 +13,14 @@ import {
   astres, compteARebours, lireSatellites, orbite, phaseLune, pointTerre, positionSatellite, rotationTerre,
   type Lancement, type PositionSatellite, type Satellite,
 } from "@/lib/espace.ts";
+import { passages as calculerPassages, SATELLITES_PASSAGES, type Passage } from "@/lib/passages.ts";
+import { activite, auroreIci, latitudeAurore, type MeteoEspace } from "@/lib/meteo-espace.ts";
 
-type Props = { surFermer: () => void };
+type Props = {
+  surFermer: () => void;
+  /** Ma position (pour les passages et les aurores chez moi). */
+  moi?: { latitude: number; longitude: number } | null;
+};
 
 /** Distance d'affichage de la Lune et des planètes (en rayons terrestres). */
 const DISTANCE_LUNE = 22;
@@ -28,10 +34,12 @@ const GROUPES = [
   { id: "resource", nom: "Observation de la Terre", couleur: "#fb923c" },
   { id: "science", nom: "Science", couleur: "#a78bfa" },
   { id: "geo", nom: "Géostationnaires", couleur: "#94a3b8" },
+  { id: "starlink", nom: "Starlink (9 000)", couleur: "#e5e7eb" },
+  { id: "oneweb", nom: "OneWeb", couleur: "#f87171" },
 ] as const;
 
 /** Filtres choisis (vide = tous). */
-type FiltresSat = { pays: string; type: string };
+type FiltresSat = { pays: string; type: string; constellation: string };
 type FiltresLancement = { fusee: string; agence: string; pays: string; mission: string };
 
 /** Les valeurs distinctes d'un champ, triées, avec leur nombre. */
@@ -97,13 +105,14 @@ async function textureTerre(): Promise<THREE.Texture | null> {
 
 /** Le satellite passe-t-il les filtres (groupe coché, pays, type) ? */
 function garderSatellite(s: Satellite, groupes: Record<string, boolean>, f: FiltresSat): boolean {
-  return !!groupes[s.groupe] && (!f.pays || s.pays === f.pays) && (!f.type || s.typeObjet === f.type);
+  return !!groupes[s.groupe] && (!f.pays || s.pays === f.pays) && (!f.type || s.typeObjet === f.type)
+    && (!f.constellation || s.constellation === f.constellation);
 }
 
 /** Une étiquette HTML qui suit un point 3D. */
 type Etiquette = { el: HTMLDivElement; objet: THREE.Object3D; decalage?: THREE.Vector3 };
 
-export default function Espace({ surFermer }: Props) {
+export default function Espace({ surFermer, moi = null }: Props) {
   const conteneur = useRef<HTMLDivElement>(null);
   const calqueEtiquettes = useRef<HTMLDivElement>(null);
   const [groupes, setGroupes] = useState<Record<string, boolean>>({ stations: true, visual: true, gnss: false });
@@ -115,8 +124,10 @@ export default function Espace({ surFermer }: Props) {
   const [choisi, setChoisi] = useState<{ sat: Satellite; pos: PositionSatellite } | null>(null);
   const choisiRef = useRef<Satellite | null>(null);
   const [lancements, setLancements] = useState<Lancement[] | null>(null);
-  const [panneau, setPanneau] = useState<"lancements" | "infos" | "filtres" | null>(null);
-  const [filtresSat, setFiltresSat] = useState<FiltresSat>({ pays: "", type: "" });
+  const [panneau, setPanneau] = useState<"lancements" | "infos" | "filtres" | "meteo" | "passages" | null>(null);
+  const [meteo, setMeteo] = useState<MeteoEspace | null>(null);
+  const [stations, setStations] = useState<Satellite[]>([]);
+  const [filtresSat, setFiltresSat] = useState<FiltresSat>({ pays: "", type: "", constellation: "" });
   const filtresSatRef = useRef(filtresSat);
   filtresSatRef.current = filtresSat;
   const [filtresLanc, setFiltresLanc] = useState<FiltresLancement>({ fusee: "", agence: "", pays: "", mission: "" });
@@ -153,6 +164,24 @@ export default function Espace({ surFermer }: Props) {
     charger();
     const minuteur = setInterval(charger, 10 * 60_000);
     return () => { actif = false; clearInterval(minuteur); };
+  }, []);
+
+  // Météo de l'espace (Kp, aurores), rechargée toutes les 10 minutes.
+  useEffect(() => {
+    let actif = true;
+    const charger = () => fetch("/api/meteo-espace").then((r) => r.json())
+      .then((d: MeteoEspace & { erreur?: string }) => { if (actif && !d.erreur) setMeteo(d); })
+      .catch(() => {});
+    charger();
+    const minuteur = setInterval(charger, 10 * 60_000);
+    return () => { actif = false; clearInterval(minuteur); };
+  }, []);
+
+  // Les stations (ISS, Tiangong, Hubble) pour les passages, même si leur groupe est décoché.
+  useEffect(() => {
+    fetch("/api/satellites?groupe=stations").then((r) => r.json())
+      .then((d: { elements?: unknown }) => setStations(lireSatellites(d.elements, "stations").filter((x) => SATELLITES_PASSAGES.has(x.id))))
+      .catch(() => {});
   }, []);
 
   // La scène 3D.
@@ -305,6 +334,25 @@ export default function Espace({ surFermer }: Props) {
     const pasDeTir = new THREE.Group();
     terre.add(pasDeTir);
 
+    // Les aurores (NOAA Ovation) : des points verts autour des pôles, plus vifs si probables.
+    const geoAurores = new THREE.BufferGeometry();
+    const aurores = new THREE.Points(geoAurores, new THREE.PointsMaterial({
+      size: 4, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    terre.add(aurores);
+    (boite as HTMLDivElement & { majAurores?: (p: [number, number, number][]) => void }).majAurores = (points) => {
+      const xyz: number[] = [], rgb: number[] = [];
+      for (const [lon, lat, proba] of points) {
+        xyz.push(...pointTerre(lat, lon, 1.015));
+        const f = Math.min(1, proba / 60);
+        rgb.push(0.1 * f, 0.9 * f + 0.1, 0.4 * f);
+      }
+      geoAurores.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
+      geoAurores.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
+      geoAurores.computeBoundingSphere();
+    };
+
     const couleurGroupe = Object.fromEntries(GROUPES.map((g) => [g.id, new THREE.Color(g.couleur)]));
     const mettreAJourSatellites = () => {
       const maintenant = new Date();
@@ -371,7 +419,13 @@ export default function Espace({ surFermer }: Props) {
 
     mettreAJourAstres();
     mettreAJourSatellites();
-    const tictac = setInterval(() => { mettreAJourSatellites(); mettreAJourAstres(); }, 1000);
+    // Beaucoup de satellites (Starlink) : on recalcule toutes les 3 s pour ménager le téléphone.
+    let tour = 0;
+    const tictac = setInterval(() => {
+      tour++;
+      if (satellitesRef.current.length < 2000 || tour % 3 === 0) mettreAJourSatellites();
+      mettreAJourAstres();
+    }, 1000);
 
     // Toucher un satellite pour le choisir.
     const rayon = new THREE.Raycaster();
@@ -455,6 +509,25 @@ export default function Espace({ surFermer }: Props) {
     (!filtresLanc.fusee || l.fusee === filtresLanc.fusee) && (!filtresLanc.agence || l.operateur === filtresLanc.agence)
     && (!filtresLanc.pays || l.pays === filtresLanc.pays) && (!filtresLanc.mission || l.typeMission === filtresLanc.mission)), [lancements, filtresLanc]);
 
+  // Les aurores sur la Terre.
+  useEffect(() => {
+    const boite = conteneur.current as (HTMLDivElement & { majAurores?: (p: [number, number, number][]) => void }) | null;
+    if (meteo && boite?.majAurores) boite.majAurores(meteo.aurores);
+  }, [meteo]);
+
+  // Prochains passages au-dessus de moi (48 h), recalculés toutes les 5 minutes.
+  const [listePassages, setListePassages] = useState<Passage[] | null>(null);
+  // Position arrondie (~1 km) : inutile de tout recalculer à chaque petit déplacement.
+  const latMoi = moi ? Math.round(moi.latitude * 100) / 100 : null;
+  const lonMoi = moi ? Math.round(moi.longitude * 100) / 100 : null;
+  useEffect(() => {
+    if (latMoi === null || lonMoi === null || stations.length === 0) return;
+    const calcul = () => setListePassages(calculerPassages(stations, latMoi, lonMoi, Date.now() - 10 * 60_000, 48 * 60, 10, 30).filter((p) => p.fin > Date.now()));
+    calcul();
+    const minuteur = setInterval(calcul, 5 * 60_000);
+    return () => clearInterval(minuteur);
+  }, [latMoi, lonMoi, stations]);
+
   // Les pas de tir sur la Terre suivent les filtres des lancements.
   useEffect(() => {
     const boite = conteneur.current as (HTMLDivElement & { majPas?: (l: Lancement[]) => void }) | null;
@@ -465,7 +538,8 @@ export default function Espace({ surFermer }: Props) {
   const choisirSat = (sat: Satellite) => { choisiRef.current = sat; setPanneau("infos"); };
   const dansGroupes = satellites.filter((s) => groupes[s.groupe]);
   const affiches = satellites.filter((s) => garderSatellite(s, groupes, filtresSat));
-  const nbFiltres = [filtresSat.pays, filtresSat.type, filtresLanc.fusee, filtresLanc.agence, filtresLanc.pays, filtresLanc.mission].filter(Boolean).length;
+  const nbFiltresSat = [filtresSat.pays, filtresSat.type, filtresSat.constellation].filter(Boolean).length;
+  const nbFiltresLanc = [filtresLanc.fusee, filtresLanc.agence, filtresLanc.pays, filtresLanc.mission].filter(Boolean).length;
   const iss = satellites.find((s) => s.id === 25544);
 
   return (
@@ -475,10 +549,14 @@ export default function Espace({ surFermer }: Props) {
       <div className="espace-haut">
         <button type="button" className="filtre" onClick={surFermer}>← Carte</button>
         <button type="button" className={`filtre ${panneau === "lancements" ? "actif" : ""}`} onClick={() => setPanneau((p) => (p === "lancements" ? null : "lancements"))}>
-          🚀 Lancements{enVol ? " (en vol)" : ""}
+          🚀 Lancements{enVol ? " (en vol)" : ""}{nbFiltresLanc ? ` · filtrés (${nbFiltresLanc})` : ""}
         </button>
         <button type="button" className={`filtre ${panneau === "filtres" ? "actif" : ""}`} onClick={() => setPanneau((p) => (p === "filtres" ? null : "filtres"))}>
-          🔎 Filtres{nbFiltres ? ` (${nbFiltres})` : ""}
+          🛰 Satellites{nbFiltresSat ? ` · filtrés (${nbFiltresSat})` : ""}
+        </button>
+        <button type="button" className={`filtre ${panneau === "passages" ? "actif" : ""}`} onClick={() => setPanneau((p) => (p === "passages" ? null : "passages"))}>🔭 Passages</button>
+        <button type="button" className={`filtre ${panneau === "meteo" ? "actif" : ""}`} onClick={() => setPanneau((p) => (p === "meteo" ? null : "meteo"))}>
+          ☀ Météo spatiale{meteo?.kp != null && meteo.kp >= 5 ? " ⚠" : ""}
         </button>
         {iss && <button type="button" className="filtre" onClick={() => choisirSat(iss)}>🛰 Suivre l&apos;ISS</button>}
       </div>
@@ -509,8 +587,9 @@ export default function Espace({ surFermer }: Props) {
       {panneau === "filtres" && (
         <aside className="espace-panneau">
           <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
-          <h2>Filtres</h2>
-          <h3 className="espace-titre">Satellites à montrer</h3>
+          <h2>Satellites</h2>
+          <p className="fiche-note">{affiches.length.toLocaleString("fr-FR")} affichés sur {dansGroupes.length.toLocaleString("fr-FR")}</p>
+          <h3 className="espace-titre">Familles</h3>
           <div className="espace-groupes">
             {GROUPES.map((g) => (
               <button key={g.id} type="button" className={`filtre ${groupes[g.id] ? "actif" : ""}`} aria-pressed={groupes[g.id]}
@@ -519,19 +598,57 @@ export default function Espace({ surFermer }: Props) {
               </button>
             ))}
           </div>
+          <Choix libelle="Opérateur / constellation" valeur={filtresSat.constellation} options={valeurs(dansGroupes, (s) => s.constellation)} surChoix={(v) => setFiltresSat((f) => ({ ...f, constellation: v }))} />
           <Choix libelle="Pays / propriétaire" valeur={filtresSat.pays} options={valeurs(dansGroupes, (s) => s.pays)} surChoix={(v) => setFiltresSat((f) => ({ ...f, pays: v }))} />
           <Choix libelle="Type d'objet" valeur={filtresSat.type} options={valeurs(dansGroupes, (s) => s.typeObjet)} surChoix={(v) => setFiltresSat((f) => ({ ...f, type: v }))} />
-          <h3 className="espace-titre">Lancements</h3>
-          <Choix libelle="Lanceur (fusée)" valeur={filtresLanc.fusee} options={valeurs(lancements ?? [], (l) => l.fusee)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, fusee: v }))} />
-          <Choix libelle="Agence / entreprise" valeur={filtresLanc.agence} options={valeurs(lancements ?? [], (l) => l.operateur)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, agence: v }))} />
-          <Choix libelle="Pays du pas de tir" valeur={filtresLanc.pays} options={valeurs(lancements ?? [], (l) => l.pays)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, pays: v }))} />
-          <Choix libelle="Type de mission" valeur={filtresLanc.mission} options={valeurs(lancements ?? [], (l) => l.typeMission)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, mission: v }))} />
-          {nbFiltres > 0 && (
-            <button type="button" className="filtre" onClick={() => { setFiltresSat({ pays: "", type: "" }); setFiltresLanc({ fusee: "", agence: "", pays: "", mission: "" }); }}>
-              Tout effacer
-            </button>
+          {nbFiltresSat > 0 && (
+            <button type="button" className="filtre" onClick={() => setFiltresSat({ pays: "", type: "", constellation: "" })}>Tout effacer</button>
           )}
-          <p className="fiche-note fiche-petit">Le constructeur des satellites n&apos;existe dans aucune source ouverte : on filtre par pays ou organisme propriétaire (catalogue SATCAT).</p>
+          <p className="fiche-note fiche-petit">Ces filtres changent les points sur la Terre. Les filtres des fusées sont dans « 🚀 Lancements ». Le constructeur des satellites n&apos;existe dans aucune source ouverte : l&apos;opérateur est déduit du nom, le pays vient du catalogue SATCAT.</p>
+        </aside>
+      )}
+
+      {panneau === "meteo" && (
+        <aside className="espace-panneau">
+          <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
+          <h2>Météo de l&apos;espace</h2>
+          {!meteo && <p className="fiche-note">Chargement…</p>}
+          {meteo && (
+            <dl>
+              <dt>Activité magnétique</dt><dd>Kp {meteo.kp?.toLocaleString("fr-FR") ?? "?"} · {activite(meteo.kp)}</dd>
+              <dt>Prochaines 24 h</dt><dd>{meteo.kpMax24h != null ? `jusqu'à Kp ${meteo.kpMax24h.toLocaleString("fr-FR")} · ${activite(meteo.kpMax24h)}` : "—"}</dd>
+              <dt>Aurores visibles</dt><dd>vers {latitudeAurore(Math.max(meteo.kp ?? 0, meteo.kpMax24h ?? 0))}° de latitude et au-delà</dd>
+              {moi && <><dt>Chez toi</dt><dd>{auroreIci(meteo.aurores, moi.latitude, moi.longitude)} % de chance d&apos;aurore maintenant</dd></>}
+            </dl>
+          )}
+          <p className="fiche-note fiche-petit">
+            Les zones vertes sur la Terre montrent où une aurore est probable en ce moment (plus c&apos;est vif, plus c&apos;est probable).
+            Kp va de 0 (calme) à 9 (tempête extrême) ; en France, il faut en général Kp 7 ou plus.
+            Source : <a href="https://www.swpc.noaa.gov" target="_blank" rel="noreferrer">NOAA Space Weather Prediction Center</a>.
+          </p>
+        </aside>
+      )}
+
+      {panneau === "passages" && (
+        <aside className="espace-panneau">
+          <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
+          <h2>Passages au-dessus de chez toi</h2>
+          {!moi && <p className="fiche-note">Position inconnue : autorise la localisation sur la carte.</p>}
+          {moi && listePassages === null && <p className="fiche-note">Calcul…</p>}
+          {listePassages?.length === 0 && <p className="fiche-note">Aucun passage dans les 48 h.</p>}
+          <ul className="liste-lancements">
+            {listePassages?.slice(0, 12).map((p) => (
+              <li key={`${p.id}-${p.debut}`} className={p.visible ? "visible" : "invisible"}>
+                <strong>{p.visible ? "👁 " : ""}{p.nom.replace(/ \(.*\)$/, "")}</strong>
+                <span>
+                  {new Date(p.debut).toLocaleString("fr-FR", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  {" "}({compteARebours(p.debut)}) · {Math.max(1, Math.round((p.fin - p.debut) / 60_000))} min
+                </span>
+                <span>Du {p.depuis} vers le {p.vers}, jusqu&apos;à {p.hauteurMax}° de hauteur · {p.visible ? "visible à l'œil nu" : "pas visible (jour, ou satellite dans l'ombre)"}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="fiche-note fiche-petit">Pour être prévenu 5 à 10 minutes avant un passage visible : ⚙ Paramètres → Passages de l&apos;ISS.</p>
         </aside>
       )}
 
@@ -539,6 +656,17 @@ export default function Espace({ surFermer }: Props) {
         <aside className="espace-panneau">
           <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
           <h2>Prochains lancements{lancementsFiltres.length !== (lancements?.length ?? 0) ? ` (${lancementsFiltres.length} filtrés)` : ""}</h2>
+          <details className="espace-filtres-lancements" open={nbFiltresLanc > 0}>
+            <summary>Filtrer les lancements{nbFiltresLanc ? ` (${nbFiltresLanc})` : ""}</summary>
+            <Choix libelle="Lanceur (fusée)" valeur={filtresLanc.fusee} options={valeurs(lancements ?? [], (l) => l.fusee)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, fusee: v }))} />
+            <Choix libelle="Agence / entreprise" valeur={filtresLanc.agence} options={valeurs(lancements ?? [], (l) => l.operateur)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, agence: v }))} />
+            <Choix libelle="Pays du pas de tir" valeur={filtresLanc.pays} options={valeurs(lancements ?? [], (l) => l.pays)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, pays: v }))} />
+            <Choix libelle="Type de mission" valeur={filtresLanc.mission} options={valeurs(lancements ?? [], (l) => l.typeMission)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, mission: v }))} />
+            {nbFiltresLanc > 0 && (
+              <button type="button" className="filtre" onClick={() => setFiltresLanc({ fusee: "", agence: "", pays: "", mission: "" })}>Tout effacer</button>
+            )}
+            <p className="fiche-note fiche-petit">Ces filtres changent la liste et les pas de tir sur la Terre, pas les satellites.</p>
+          </details>
           {lancements === null && <p className="fiche-note">Chargement…</p>}
           {lancements?.length === 0 && <p className="fiche-note">Lancements indisponibles pour l&apos;instant.</p>}
           <ul className="liste-lancements">
@@ -558,7 +686,7 @@ export default function Espace({ surFermer }: Props) {
         </aside>
       )}
       <p className="espace-sources">
-        Image : EOxCloudless 2025 (EOX, Copernicus Sentinel) · Planètes : <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer">Solar System Scope</a> (CC BY 4.0) · Satellites : CelesTrak · Astres : astronomy-engine · Lancements : The Space Devs
+        Image : EOxCloudless 2025 (EOX, Copernicus Sentinel) · Planètes : <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer">Solar System Scope</a> (CC BY 4.0) · Satellites : CelesTrak · Astres : astronomy-engine · Lancements : The Space Devs · Météo spatiale : NOAA SWPC
       </p>
     </div>
   );

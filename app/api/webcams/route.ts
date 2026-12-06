@@ -3,6 +3,7 @@
 // d'environnement WINDY_WEBCAMS_KEY (à ajouter sur Netlify).
 // Sans clé, on répond une liste vide : l'appli cache simplement la partie webcams.
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { adresseWebcams, convertirWebcams, type Webcam } from "@/lib/webcams.ts";
 
 export const dynamic = "force-dynamic";
@@ -37,8 +38,10 @@ export async function GET(requete: Request) {
     const webcams = convertirWebcams(await reponse.json());
     cache.set(adresse, { quand: Date.now(), webcams });
     if (cache.size > 200) cache.delete(cache.keys().next().value as string);
+    noterSource("webcams", true);
     return NextResponse.json({ webcams, cle: true });
-  } catch {
+  } catch (e) {
+    noterSource("webcams", false, e instanceof Error ? e.message : String(e));
     // En cas de souci, pas de webcams (sans bloquer la fiche).
     return NextResponse.json({ webcams: [], cle: true });
   }

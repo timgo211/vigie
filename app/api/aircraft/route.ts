@@ -10,6 +10,7 @@
 // la même zone.
 
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { convertirAvions, nettoyerIndicatif, type AvionBrut } from "@/lib/avions.ts";
 import { avionsExemple } from "@/lib/exemple.ts";
 import { avionsAutourDe, avionsParIndicatif, TropDeDemandes } from "@/lib/sources-avions.ts";
@@ -59,8 +60,10 @@ export async function GET(requete: Request) {
   }
 
   try {
+    noterSource("avions", true);
     return NextResponse.json({ avions: convertirAvions(await demande()) });
   } catch (e) {
+    noterSource("avions", false, e instanceof Error ? e.message : String(e));
     if (e instanceof TropDeDemandes) {
       const minutes = Math.max(1, Math.ceil(e.reessayerDans / 60_000));
       return erreur(`Trop de demandes aux services d'avions : réessai automatique dans ${minutes} min environ.`, 503);

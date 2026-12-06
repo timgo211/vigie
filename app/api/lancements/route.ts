@@ -2,6 +2,7 @@
 // en cours). Source : Launch Library 2 de The Space Devs (gratuit, 15 demandes
 // par heure sans clé) : on garde la réponse 30 minutes.
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { convertirLancements, type Lancement } from "@/lib/espace.ts";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +23,10 @@ export async function GET() {
     });
     if (!r.ok) throw new Error(`Launch Library a répondu ${r.status}`);
     cache = { date: Date.now(), lancements: convertirLancements(await r.json()) };
+    noterSource("lancements", true);
     return NextResponse.json({ lancements: cache.lancements });
   } catch (e) {
+    noterSource("lancements", false, e instanceof Error ? e.message : String(e));
     console.error("Launch Library :", e);
     if (cache) return NextResponse.json({ lancements: cache.lancements });
     return NextResponse.json({ erreur: "Lancements indisponibles." }, { status: 502 });

@@ -39,6 +39,8 @@ export type ReglagesVeille = {
   calme: HeureCalme | null;
   /** Les mêmes filtres détaillés que sur la carte. */
   filtres: FiltresDetail;
+  /** Prévenir des passages visibles de l'ISS (et de Tiangong, Hubble). */
+  passages: boolean;
 };
 
 /**
@@ -70,6 +72,7 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
     favoris,
     calme: lireCalme(r.calme),
     filtres: lireFiltres(r.filtres),
+    passages: r.passages === true,
   };
 }
 
@@ -78,7 +81,7 @@ export function lireVus(brut: unknown): DejaVus {
   if (!brut || typeof brut !== "object" || Array.isArray(brut)) return null;
   const vus: Record<string, number> = {};
   for (const [id, quand] of Object.entries(brut as Record<string, unknown>).slice(0, 2000)) {
-    if (/^[abt]-[0-9a-z]{1,12}$/.test(id) && typeof quand === "number" && Number.isFinite(quand)) vus[id] = quand;
+    if (/^[abts]-[0-9a-z]{1,12}$/.test(id) && typeof quand === "number" && Number.isFinite(quand)) vus[id] = quand;
   }
   return vus;
 }

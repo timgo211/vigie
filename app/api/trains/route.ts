@@ -5,6 +5,7 @@
 // Données SNCF ouvertes (licence ODbL), voir lib/trains.ts.
 
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { lireZone } from "@/lib/bateaux.ts";
 import { alertesDeLaGare, departsDeLaGare, garesDansZone, type Depart } from "@/lib/trains.ts";
 import { convertirDepartsSncf } from "@/lib/sncf-api.ts";
@@ -74,8 +75,10 @@ export async function GET(requete: Request) {
     const zone = lireZone(params);
     if (!zone) return erreur("Paramètres latMin, latMax, lonMin ou lonMax invalides.", 400);
     const gares = await chargerGares();
+    noterSource("trains", true);
     return NextResponse.json({ gares: garesDansZone(gares.values(), zone) });
   } catch (e) {
+    noterSource("trains", false, e instanceof Error ? e.message : String(e));
     console.error("Erreur données SNCF :", e);
     return erreur("Les données des trains sont momentanément indisponibles.", 502);
   }

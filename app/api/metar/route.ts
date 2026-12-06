@@ -1,6 +1,7 @@
 // Route serveur : /api/metar?icao=LFML → la météo officielle de l'aéroport.
 // Source : aviationweather.gov (gratuit, sans clé). Cache 5 minutes.
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { convertirMetar, type Metar } from "@/lib/metar.ts";
 
 export const dynamic = "force-dynamic";
@@ -27,8 +28,10 @@ export async function GET(requete: Request) {
     if (!r.ok && r.status !== 204) throw new Error(`aviationweather a répondu ${r.status}`);
     cache.set(icao, { date: Date.now(), metar });
     if (cache.size > 500) cache.clear();
+    noterSource("metar", true);
     return NextResponse.json({ metar });
   } catch (e) {
+    noterSource("metar", false, e instanceof Error ? e.message : String(e));
     console.error("METAR :", e);
     return NextResponse.json({ erreur: "Météo de l'aéroport indisponible." }, { status: 502 });
   }

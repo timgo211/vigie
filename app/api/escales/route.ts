@@ -2,6 +2,7 @@
 // (source : Global Fishing Watch, jeton gratuit GFW_TOKEN sur Netlify).
 // Sans jeton : { escales: null } et la fiche n'affiche rien.
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { convertirEscales, idDepuisRecherche, idsDepuisRecherche, type Escale } from "@/lib/gfw.ts";
 
 export const dynamic = "force-dynamic";
@@ -53,8 +54,10 @@ export async function GET(requete: Request) {
     if (cache.size > 300) cache.clear();
     // « diagnostic » : de quoi comprendre une liste vide (navire trouvé ? combien d'événements ?).
     const entrees = (recherche as { entries?: unknown[] } | null)?.entries;
+    noterSource("escales", true);
     return NextResponse.json({ escales, diagnostic: { navires: Array.isArray(entrees) ? entrees.length : -1, id: Boolean(id), evenements: brutes, format } });
   } catch (e) {
+    noterSource("escales", false, e instanceof Error ? e.message : String(e));
     console.error("Global Fishing Watch :", e);
     return NextResponse.json({ erreur: "Escales indisponibles." }, { status: 502 });
   }
