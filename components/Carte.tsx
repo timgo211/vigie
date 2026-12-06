@@ -23,6 +23,7 @@ import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FiltresPlus from "./FiltresPlus";
 import Parametres from "./Parametres";
 import Statistiques, { CLE_STATS } from "./Statistiques";
+import Survols, { CLE_SURVOLS } from "./Survols";
 import ModeCiel from "./ModeCiel";
 import { chargerAvions } from "@/lib/avions-direct.ts";
 import Spotter, { type ObjetCourant } from "./Spotter";
@@ -34,6 +35,8 @@ import dynamic from "next/dynamic";
 
 import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
 import { noterPassages, statsVides, type Stats } from "@/lib/stats.ts";
+import { couleurBruit, lireJournal, noterSurvols, type JournalSurvols } from "@/lib/survols.ts";
+import { volSpecial } from "@/lib/vols-speciaux.ts";
 import { cercleDeZone, COINS_MAX, COINS_MIN, dansZone, lireZone, type Zone } from "@/lib/zone.ts";
 import { CHOIX_PASSAGES_VIDE, lireChoixPassages, type ChoixPassages } from "@/lib/choix-passages.ts";
 import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
@@ -346,6 +349,7 @@ export default function Carte() {
   const [zoneAlerte, setZoneAlerte] = useState<Zone | null>(null);
   const [dessinZone, setDessinZone] = useState<Zone | null>(null); // coins posés pendant le dessin
   const [filtresAlertes, setFiltresAlertes] = useState<FiltresDetail>(SANS_FILTRE);
+  const [speciauxSeulement, setSpeciauxSeulement] = useState(false);
   selectionRef.current = selection;
   // Fiche réduite en petit bandeau pendant qu'on bouge la carte.
   const [replie, setReplie] = useState(false);
@@ -389,7 +393,7 @@ export default function Carte() {
     };
   }, []);
   // Outils : carnet Spotter, replay 24 h, classement des lieux.
-  const [outil, setOutil] = useState<"menu" | "spotter" | "replay" | "classement" | null>(null);
+  const [outil, setOutil] = useState<"menu" | "spotter" | "replay" | "classement" | "survols" | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
   const [photoReplay, setPhotoReplay] = useState<Instantane | null>(null);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
@@ -490,11 +494,16 @@ export default function Carte() {
 
   // S. Statistiques perso : noter ce qui passe à moins de 25 km de moi.
   const statsRef = useRef<Stats | null>(null);
+  const survolsRef = useRef<JournalSurvols | null>(null);
   useEffect(() => {
     if (!maPosition) return;
     statsRef.current ??= lire<Stats>(CLE_STATS, statsVides());
     const suivantes = noterPassages(statsRef.current, maPosition, avions, bateaux, trains.filter((t) => !t.urbain));
     if (suivantes !== statsRef.current) { statsRef.current = suivantes; ecrire(CLE_STATS, suivantes); }
+    // Survols et bruit : les avions passés bas près de moi (10 km, sous 10 000 ft).
+    survolsRef.current ??= lireJournal(lire<unknown>(CLE_SURVOLS, []));
+    const survols = noterSurvols(survolsRef.current, maPosition, avions);
+    if (survols !== survolsRef.current) { survolsRef.current = survols; ecrire(CLE_SURVOLS, survols); }
   }, [maPosition, avions, bateaux, trains]);
 
   // Le badge « Powered by Netlify » (ajouté par Netlify sur l'offre gratuite) :
@@ -1134,6 +1143,12 @@ export default function Carte() {
           paint: { "circle-radius": 7, "circle-color": "#f97316", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
         });
         carte.on("click", "spotter", () => setOutil("spotter"));
+        // Survols notés près de chez moi (affichés quand le panneau "Survols et bruit" est ouvert).
+        carte.addSource("survols", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        carte.addLayer({
+          id: "survols", type: "circle", source: "survols",
+          paint: { "circle-radius": 5, "circle-color": ["get", "couleur"], "circle-opacity": 0.75, "circle-stroke-color": "#ffffff", "circle-stroke-width": 1 },
+        });
         carte.addSource("replay", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
         carte.addLayer({
           id: "replay", type: "circle", source: "replay",
@@ -1670,6 +1685,7 @@ export default function Carte() {
     setTheme(themeChoisi());
     setCalme(lire<HeureCalme | null>("vigie-calme", null));
     setZoneAlerte(lireZone(lire<unknown>("vigie-zone", null)));
+    setSpeciauxSeulement(lire("vigie-speciaux-seulement", false));
     setFiltresAlertes(lireFiltres(lire<unknown>("vigie-filtres-alertes", null)));
     setChoixPassages(lireChoixPassages(lire<unknown>("vigie-passages-choix", null), lire<boolean>("vigie-passages", false)));
     setMeteo(lire("vigie-meteo", false));
@@ -1735,8 +1751,9 @@ export default function Carte() {
       choixPassages,
       zone: zoneAlerte,
       filtresAlertes: filtresActifs(filtresAlertes) ? filtresAlertes : null,
+      speciauxSeulement,
     }),
-    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages, choixPassages, zoneAlerte, filtresAlertes],
+    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages, choixPassages, zoneAlerte, filtresAlertes, speciauxSeulement],
   );
 
   /** Ferme les panneaux du bas (un seul à la fois : sinon ils se superposaient). */
@@ -1805,7 +1822,19 @@ export default function Carte() {
     }
     activerVeille(reglages).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favoris, favorisSeulement, calme, filtres, choixPassages, zoneAlerte, filtresAlertes]);
+  }, [favoris, favorisSeulement, calme, filtres, choixPassages, zoneAlerte, filtresAlertes, speciauxSeulement]);
+
+  // Survols sur la carte, seulement quand le panneau est ouvert.
+  useEffect(() => {
+    if (!carteChargee) return;
+    const journal = outil === "survols" ? (survolsRef.current ?? lireJournal(lire<unknown>(CLE_SURVOLS, []))) : [];
+    (carteRef.current?.getSource("survols") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: journal.map((s) => ({
+        type: "Feature", geometry: { type: "Point", coordinates: [s[6], s[5]] }, properties: { db: s[4], couleur: couleurBruit(s[4]) },
+      })),
+    });
+  }, [outil, carteChargee]);
 
   // Carnet Spotter sur la carte.
   useEffect(() => {
@@ -1901,7 +1930,8 @@ export default function Carte() {
           : filtrerTrains([p.train], fa).length > 0) : proches;
     const liste: Proximite[] = retenus.map((p) =>
       p.genre === "avion"
-        ? { id: idAvion(p.avion.hex), genre: "avion", libelle: p.avion.indicatif || p.avion.immatriculation || p.avion.hex, distance: p.distance }
+        ? { id: idAvion(p.avion.hex), genre: "avion", libelle: p.avion.indicatif || p.avion.immatriculation || p.avion.hex, distance: p.distance,
+          ...(volSpecial(p.avion) ? { special: `${volSpecial(p.avion)!.emoji} ${volSpecial(p.avion)!.nom}` } : {}) }
         : p.genre === "bateau"
           ? { id: idBateau(p.bateau.mmsi), genre: "bateau", libelle: p.bateau.nom ?? String(p.bateau.mmsi), distance: p.distance }
           : { id: idTrain(p.train.id), genre: "train", libelle: p.train.nom, distance: p.distance },
@@ -1913,7 +1943,7 @@ export default function Carte() {
       return;
     }
     const nouveaux = nouveauxArrivants(liste, dejaSignalesRef.current);
-    const messages = messagesAlerte(nouveaux, favoris, favorisSeulement);
+    const messages = messagesAlerte(nouveaux, favoris, favorisSeulement, speciauxSeulement);
     // Heure calme : on note les nouveaux arrivants, sans prévenir.
     if (messages.length === 0 || dansHeureCalme(calme)) return;
 
@@ -2014,6 +2044,8 @@ export default function Carte() {
           surDessinerZone={() => setDessinZone([])}
           surEffacerZone={() => { setZoneAlerte(null); ecrire("vigie-zone", null); }}
           filtresAlertes={filtresAlertes}
+          speciauxSeulement={speciauxSeulement}
+          surSpeciauxSeulement={(oui) => { setSpeciauxSeulement(oui); ecrire("vigie-speciaux-seulement", oui); }}
           surFiltresAlertes={(f) => { setFiltresAlertes(f); ecrire("vigie-filtres-alertes", f); }}
           rayonKm={rayonKm}
           surRayon={setRayonKm}
@@ -2128,6 +2160,7 @@ export default function Carte() {
               chargerJSON("/donnees/ports.json").then((d) => setPorts(convertirPorts(d))).catch(() => { lieuxDemandesRef.current = false; });
             }
           }}>🏆 <span><strong>Les plus chargés</strong><small>Aéroports et ports les plus actifs dans la zone</small></span></button>
+          <button type="button" className="outil" onClick={() => setOutil("survols")}>🔊 <span><strong>Survols et bruit</strong><small>Avions passés bas près de chez toi, heures les plus chargées</small></span></button>
         </section>
       )}
       {outil === "spotter" && (
@@ -2162,6 +2195,13 @@ export default function Carte() {
           bateaux={bateauxVisibles}
           surAeroport={(a) => { setOutil(null); setSelection({ genre: "aeroport", id: a.id }); setReplie(false); carteRef.current?.flyTo({ center: [a.longitude, a.latitude], zoom: 11 }); }}
           surPort={(p) => { setOutil(null); setSelection({ genre: "port", id: p.id }); setReplie(false); carteRef.current?.flyTo({ center: [p.longitude, p.latitude], zoom: 12 }); }}
+          surFermer={() => setOutil(null)}
+        />
+      )}
+      {outil === "survols" && (
+        <Survols
+          positionConnue={maPosition !== null}
+          surVoir={(lat, lon) => carteRef.current?.flyTo({ center: [lon, lat], zoom: 12 })}
           surFermer={() => setOutil(null)}
         />
       )}

@@ -11,6 +11,7 @@ import type { Avion } from "./avions.ts";
 import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
 import { autourDe } from "./distance.ts";
+import { volSpecial } from "./vols-speciaux.ts";
 import { cercleDeZone, dansZone, lireZone, type Zone } from "./zone.ts";
 import { lireChoixPassages, type ChoixPassages } from "./choix-passages.ts";
 import { dansHeureCalme, lireCalme, type HeureCalme } from "./calme.ts";
@@ -49,6 +50,8 @@ export type ReglagesVeille = {
   zone: Zone | null;
   /** Filtres propres aux alertes (compagnie, type d'appareil…), en plus de ceux de la carte. */
   filtresAlertes: FiltresDetail | null;
+  /** Ne prévenir que pour les vols spéciaux (et les favoris). */
+  speciauxSeulement: boolean;
 };
 
 /**
@@ -77,6 +80,7 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
     ...cercle,
     zone,
     filtresAlertes: filtresAlertes && filtresActifs(filtresAlertes) ? filtresAlertes : null,
+    speciauxSeulement: r.speciauxSeulement === true,
     avions: r.avions !== false,
     bateaux: r.bateaux !== false,
     trains: r.trains !== false,
@@ -114,6 +118,7 @@ export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux
   return [
     ...(reglages.avions ? autourDe(avionsF, lieu, reglages.rayonKm) : []).map((a): Proximite => ({
       id: `a-${a.hex}`, genre: "avion", libelle: a.indicatif || a.immatriculation || a.hex, distance: a.distance,
+      ...(volSpecial(a) ? { special: `${volSpecial(a)!.emoji} ${volSpecial(a)!.nom}` } : {}),
     })),
     ...(reglages.bateaux ? autourDe(bateauxF, lieu, reglages.rayonKm) : []).map((b): Proximite => ({
       id: `b-${b.mmsi}`, genre: "bateau", libelle: b.nom ?? String(b.mmsi), distance: b.distance,
@@ -144,5 +149,5 @@ export function tourDeVeille(
 
   // Premier tour, ou heure calme : on note ce qui est là, sans prévenir.
   if (dejaVus === null || dansHeureCalme(reglages.calme, new Date(maintenant))) return { messages: [], vus };
-  return { messages: messagesAlerte(nouveaux, new Set(reglages.favoris), reglages.favorisSeulement), vus };
+  return { messages: messagesAlerte(nouveaux, new Set(reglages.favoris), reglages.favorisSeulement, reglages.speciauxSeulement), vus };
 }

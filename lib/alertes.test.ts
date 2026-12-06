@@ -35,3 +35,27 @@ test("un seul nouveau : titre au singulier", () => {
     { titre: "Nouveau dans ton rayon", corps: "AFR1 (5 km).", favori: false },
   ]);
 });
+
+import { volSpecial } from "./vols-speciaux.ts";
+
+test("volSpecial : A380, Canadair, Patrouille, militaire, avion ordinaire", () => {
+  assert.equal(volSpecial({ type: "A388", indicatif: "AFR22" })?.nom, "Airbus A380");
+  assert.match(volSpecial({ type: "CL2T", indicatif: "" })!.nom, /Canadair/);
+  assert.match(volSpecial({ type: "DH8D", indicatif: "MILAN73" })!.nom, /Sécurité civile/);
+  assert.match(volSpecial({ type: "ALPJ", indicatif: "" })!.nom, /Patrouille/);
+  assert.equal(volSpecial({ type: "C30J", indicatif: "", plus: { militaire: true } })?.nom, "Avion militaire");
+  assert.equal(volSpecial({ type: "A320", indicatif: "EZY12" }), null);
+});
+
+test("messagesAlerte : un vol spécial a sa propre alerte, même en « spéciaux seulement »", () => {
+  const liste = [
+    { id: "a-1", genre: "avion" as const, libelle: "AFR22", distance: 8, special: "🐳 Airbus A380" },
+    { id: "a-2", genre: "avion" as const, libelle: "EZY1", distance: 3 },
+  ];
+  const tous = messagesAlerte(liste, new Set(), false);
+  assert.equal(tous.length, 2);
+  assert.match(tous[0].titre, /A380/);
+  const seuls = messagesAlerte(liste, new Set(), false, true);
+  assert.equal(seuls.length, 1);
+  assert.match(seuls[0].titre, /✨/);
+});

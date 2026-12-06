@@ -14,6 +14,8 @@ export type Proximite = {
   libelle: string;
   /** Distance en kilomètres. */
   distance: number;
+  /** Vol spécial (A380, Canadair…) : « 🐳 Airbus A380 », sinon absent. */
+  special?: string;
 };
 
 /** Le mot affiché dans une alerte pour chaque genre. */
@@ -53,13 +55,15 @@ function distanceCourte(km: number): string {
 
 /**
  * Prépare les messages d'alerte pour une liste de nouveaux arrivants.
- * Un message par favori ; les autres sont regroupés en un seul message.
- * Si `favorisSeulement` est vrai, seuls les favoris donnent une alerte.
+ * Un message par favori et par vol spécial ; les autres sont regroupés en un seul message.
+ * Si `favorisSeulement` est vrai, seuls les favoris et les vols spéciaux donnent une alerte.
+ * Si `speciauxSeulement` est vrai, pareil : favoris et vols spéciaux uniquement.
  */
 export function messagesAlerte(
   nouveaux: Proximite[],
   favoris: Set<string>,
   favorisSeulement: boolean,
+  speciauxSeulement = false,
 ): MessageAlerte[] {
   const messages: MessageAlerte[] = [];
   const autres: Proximite[] = [];
@@ -67,14 +71,20 @@ export function messagesAlerte(
     if (favoris.has(p.id)) {
       messages.push({
         titre: `⭐ ${p.libelle} approche`,
-        corps: `${MOTS[p.genre]} favori à ${distanceCourte(p.distance)} de toi.`,
+        corps: `${MOTS[p.genre]} favori à ${distanceCourte(p.distance)} de toi.${p.special ? ` ${p.special}.` : ""}`,
         favori: true,
+      });
+    } else if (p.special) {
+      messages.push({
+        titre: `✨ ${p.special} en vue`,
+        corps: `${p.libelle} à ${distanceCourte(p.distance)} de toi. Lève les yeux !`,
+        favori: true, // vibration et notification à part, comme un favori
       });
     } else {
       autres.push(p);
     }
   }
-  if (!favorisSeulement && autres.length > 0) {
+  if (!favorisSeulement && !speciauxSeulement && autres.length > 0) {
     const tries = [...autres].sort((a, b) => a.distance - b.distance);
     const noms = tries.slice(0, 3).map((p) => `${p.libelle} (${distanceCourte(p.distance)})`).join(", ");
     const suite = tries.length > 3 ? ` et ${tries.length - 3} autre${tries.length - 3 > 1 ? "s" : ""}` : "";

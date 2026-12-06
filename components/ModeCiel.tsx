@@ -1,9 +1,12 @@
 "use client";
-// Mode « ce que je vois » : pointe le téléphone vers le ciel, Vigie montre
-// les avions dans cette direction (sur l'image de l'appareil photo si possible).
+// Mode « ce que je vois » (réalité augmentée) : pointe le téléphone vers le ciel, Vigie montre
+// les avions, les stations spatiales, la Lune et les planètes dans cette direction,
+// sur l'image de l'appareil photo si possible.
 import { useEffect, useRef, useState } from "react";
 import type { Avion } from "@/lib/avions.ts";
 import { avionsDansLeChamp, directionTelephone } from "@/lib/ciel.ts";
+import { astresDansLeCiel, objetsDansLeChamp, type ObjetCiel } from "@/lib/ciel-espace.ts";
+import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import type { Point } from "@/lib/distance.ts";
 
 type Props = {
@@ -18,12 +21,59 @@ type Props = {
 const CHAMP = 60;
 
 type Orientation = DeviceOrientationEvent & { webkitCompassHeading?: number };
+/** Ce qu'on affiche (réglage retenu sur le téléphone). */
+type Calques = { avions: boolean; satellites: boolean; astres: boolean };
+const CLE_CALQUES = "vigie-ciel-calques";
+/** Nom court à afficher sur l'image. */
+function nomStation(nom: string): string {
+  if (/^ISS/.test(nom)) return "ISS";
+  if (/^(CSS|TIANHE)/.test(nom)) return "Tiangong";
+  if (/^(HST|HUBBLE)/.test(nom)) return "Hubble";
+  return nom.replace(/\s*\(.*\)$/, "");
+}
 
 export default function ModeCiel({ moi, avions, surChoix, surFermer }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [regard, setRegard] = useState<{ azimut: number; elevation: number } | null>(null);
   const [message, setMessage] = useState<string | null>("Lève le téléphone vers le ciel…");
   const lisse = useRef<{ x: number; y: number; e: number } | null>(null);
+  const [calques, setCalques] = useState<Calques>({ avions: true, satellites: true, astres: true });
+  const [objets, setObjets] = useState<ObjetCiel[]>([]);
+  useEffect(() => { setCalques({ avions: true, satellites: true, astres: true, ...lire<Partial<Calques>>(CLE_CALQUES, {}) }); }, []);
+  const basculer = (c: keyof Calques) => setCalques((v) => { const n = { ...v, [c]: !v[c] }; ecrire(CLE_CALQUES, n); return n; });
+
+  // Lune, planètes et stations spatiales : recalculées chaque seconde.
+  // Les éléments orbitaux des stations (ISS, Tiangong, Hubble…) sont chargés une fois.
+  const lat = moi?.latitude, lon = moi?.longitude;
+  useEffect(() => {
+    if (lat === undefined || lon === undefined) return;
+    let actif = true;
+    let stations: import("@/lib/espace.ts").Satellite[] = [];
+    let calcul: typeof import("@/lib/passages.ts") | null = null;
+    Promise.all([import("@/lib/espace.ts"), import("@/lib/passages.ts"), fetch("/api/satellites?groupe=stations").then((r) => r.json())])
+      .then(([espace, passages, d]: [typeof import("@/lib/espace.ts"), typeof import("@/lib/passages.ts"), { elements?: unknown }]) => {
+        stations = espace.lireSatellites(d.elements, "stations");
+        calcul = passages;
+      })
+      .catch(() => {});
+    const majour = () => {
+      if (!actif) return;
+      const date = new Date();
+      const liste = astresDansLeCiel(lat, lon, date);
+      if (calcul) {
+        for (const sat of stations) {
+          const v = calcul.vise(sat, lat, lon, date);
+          if (!v || v.hauteur < -5) continue;
+          const distance = Math.hypot(v.position.x, v.position.y, v.position.z) - 6371;
+          liste.push({ id: `sat-${sat.id}`, nom: nomStation(sat.nom), emoji: "🛰", azimut: v.azimut, elevation: v.hauteur, detail: `${sat.nom} · à ${Math.round(distance)} km d'altitude` });
+        }
+      }
+      setObjets(liste);
+    };
+    majour();
+    const t = setInterval(majour, 1000);
+    return () => { actif = false; clearInterval(t); };
+  }, [lat, lon]);
 
   // L'image de l'appareil photo arrière (facultatif : sans elle, fond sombre).
   useEffect(() => {
@@ -69,8 +119,11 @@ export default function ModeCiel({ moi, avions, surChoix, surFermer }: Props) {
     };
   }, []);
 
-  const vus = moi && regard ? avionsDansLeChamp(moi, avions, regard, CHAMP) : [];
+  const vus = moi && regard && calques.avions ? avionsDansLeChamp(moi, avions, regard, CHAMP) : [];
+  const objetsAffiches = objets.filter((o) => (o.id.startsWith("sat-") ? calques.satellites : calques.astres));
+  const autres = regard ? objetsDansLeChamp(objetsAffiches, regard, CHAMP) : [];
   const vise = vus[0] && vus[0].ecart < 8 ? vus[0] : null;
+  const autreVise = !vise && autres[0] && autres[0].ecart < 8 ? autres[0] : null;
   const pointsCardinaux = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
 
   return (
@@ -89,6 +142,15 @@ export default function ModeCiel({ moi, avions, surChoix, surFermer }: Props) {
             ✈ {v.avion.indicatif || v.avion.immatriculation || v.avion.hex}
           </button>
         ))}
+        {autres.map((o) => (
+          <span
+            key={o.id}
+            className={`ciel-avion ciel-objet ${o.id.startsWith("sat-") ? "satellite" : "astre"} ${o.elevation < 0 ? "sous-horizon" : ""} ${autreVise?.id === o.id ? "vise" : ""}`}
+            style={{ left: `${50 + (o.dx / CHAMP) * 100}%`, top: `${50 - (o.dy / CHAMP) * 100}%` }}
+          >
+            {o.emoji} {o.nom}
+          </span>
+        ))}
         <div className="ciel-viseur" aria-hidden="true" />
       </div>
       <div className="ciel-haut">
@@ -96,6 +158,11 @@ export default function ModeCiel({ moi, avions, surChoix, surFermer }: Props) {
           {regard ? `${pointsCardinaux[Math.round(regard.azimut / 45) % 8]} ${Math.round(regard.azimut)}° · ${Math.round(regard.elevation)}° au-dessus de l'horizon` : "Ce que je vois"}
         </span>
         <button type="button" className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
+      </div>
+      <div className="ciel-calques" role="group" aria-label="Ce qu'on affiche">
+        <button type="button" aria-pressed={calques.avions} onClick={() => basculer("avions")}>✈ Avions</button>
+        <button type="button" aria-pressed={calques.satellites} onClick={() => basculer("satellites")}>🛰 Stations</button>
+        <button type="button" aria-pressed={calques.astres} onClick={() => basculer("astres")}>🪐 Lune et planètes</button>
       </div>
       {!moi && <p className="ciel-message">Position inconnue : autorise la localisation.</p>}
       {message && <p className="ciel-message">{message}</p>}
@@ -108,7 +175,13 @@ export default function ModeCiel({ moi, avions, surChoix, surFermer }: Props) {
           </span>
         </button>
       )}
-      {regard && moi && vus.length === 0 && <p className="ciel-message">Aucun avion dans cette direction. Tourne-toi doucement.</p>}
+      {autreVise && (
+        <div className="ciel-fiche">
+          <strong>{autreVise.emoji} {autreVise.nom}{autreVise.elevation < 0 ? " (sous l'horizon)" : ""}</strong>
+          <span>{autreVise.detail} · {Math.round(autreVise.elevation)}° de hauteur</span>
+        </div>
+      )}
+      {regard && moi && vus.length === 0 && autres.length === 0 && <p className="ciel-message">Rien dans cette direction. Tourne-toi doucement.</p>}
     </div>
   );
 }
