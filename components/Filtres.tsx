@@ -3,6 +3,8 @@
 // et le bouton du mode "autour de moi".
 // Les trains montrent les gares (à partir d'un zoom suffisant) et leurs départs.
 
+import Installer from "./Installer";
+
 export type Calques = { avions: boolean; bateaux: boolean; trains: boolean };
 
 type Props = {
@@ -37,6 +39,7 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
       >
         Autour de moi
       </button>
+      <Installer />
     </div>
   );
 }
