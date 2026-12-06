@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- C'est une appli de montre. -->
+    <uses-feature android:name="android.hardware.type.watch" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Position approximative suffit : on cherche ce qui passe dans les 25 km. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <application
+        android:label="Vigie"
+        android:icon="@drawable/icone"
+        android:theme="@android:style/Theme.DeviceDefault"
+        android:allowBackup="false">
+        <!-- Marche sans le téléphone (Wi-Fi ou 4G de la montre, ou connexion du téléphone). -->
+        <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
+        <activity android:name=".Principale" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

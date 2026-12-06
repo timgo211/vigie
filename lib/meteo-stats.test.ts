@@ -42,4 +42,7 @@ test("résumé du widget", async () => {
   const r = resumeAutour({ latitude: 48.85, longitude: 2.35, rayonKm: 25 }, [avion, { ...avion, hex: "s", altitude: "sol" } as Avion], [], []);
   assert.equal(r.avions, 1);
   assert.match(r.detail, /AFR12/);
+  // Pour la montre : la liste des plus proches.
+  assert.equal(r.proches.length, 1);
+  assert.deepEqual({ ...r.proches[0], distanceKm: Math.round(r.proches[0].distanceKm) }, { nom: "AFR12", distanceKm: 1, altitudeM: 3048, type: undefined });
 });

@@ -1,0 +1,3 @@
+// Appli Vigie pour montre Wear OS (projet à part de l'appli téléphone).
+rootProject.name = "vigie-montre"
+include ":app"

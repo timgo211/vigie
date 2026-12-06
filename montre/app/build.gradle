@@ -1,0 +1,29 @@
+// Appli montre : une seule page, sans bibliothèque en plus (Android de base seulement).
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'io.github.timgo211.vigie.montre'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.timgo211.vigie'   // même identifiant que l'appli téléphone (conseillé par Google pour les montres)
+        minSdk 30                                  // Wear OS 3 et plus récent
+        targetSdk 36
+        versionCode System.getenv('VERSION_CODE') ? System.getenv('VERSION_CODE').toInteger() : 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
