@@ -1,12 +1,12 @@
 // Côté serveur : charger avions et bateaux autour du lieu surveillé.
 import { convertirAvions, type Avion } from "./avions.ts";
+import { avionsAutourDe } from "./sources-avions.ts";
 import { bateauxDansZone, type Bateau } from "./bateaux.ts";
 import { avionsExemple } from "./exemple.ts";
 import { bateauxExemple } from "./exemple-bateaux.ts";
 import { convertirOpenWaters, limiterZone } from "./openwaters.ts";
 import type { ReglagesVeille } from "./veille.ts";
 
-const API_AVIONS = process.env.ADSB_API_URL ?? "https://api.adsb.lol";
 const API_BATEAUX = process.env.AIS_API_URL ?? "https://ais.openwaters.io";
 const DELAI_MAX_MS = 8_000;
 
@@ -19,9 +19,8 @@ async function lireJSON(adresse: string) {
 /** Les avions autour du lieu (adsb.lol travaille en milles nautiques). */
 export async function avionsAutour(r: ReglagesVeille): Promise<Avion[]> {
   if (process.env.ADSB_DEMO === "1") return convertirAvions(avionsExemple());
-  const milles = Math.min(250, Math.ceil(r.rayonKm / 1.852) + 1);
-  const donnees = await lireJSON(`${API_AVIONS}/v2/lat/${r.latitude.toFixed(3)}/lon/${r.longitude.toFixed(3)}/dist/${milles}`);
-  return convertirAvions(donnees);
+  const milles = Math.ceil(r.rayonKm / 1.852) + 1;
+  return convertirAvions(await avionsAutourDe(r.latitude, r.longitude, milles));
 }
 
 /** Les bateaux dans un carré qui contient le cercle du lieu. */

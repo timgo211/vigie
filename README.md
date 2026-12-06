@@ -67,7 +67,7 @@ Sans réseau, l'appli affiche une page « Pas de réseau » avec un bouton Rées
 | Fichier | Rôle |
 | --- | --- |
 | `app/page.tsx` | La page d'accueil, qui affiche la carte |
-| `app/api/aircraft/route.ts` | La route serveur qui interroge adsb.lol (cache de 5 secondes) |
+| `app/api/aircraft/route.ts` + `lib/sources-avions.ts` | Les avions : adsb.fi d'abord (1 demande/s, usage perso), adsb.lol en secours (500 demandes/jour sans clé), cache de 5 s, pause automatique après un « trop de demandes » |
 | `lib/avions.ts` | Le type `Avion` et la conversion des données d'adsb.lol |
 | `app/api/vessels/route.ts` | La route serveur qui demande les bateaux à Open Waters (cache de 5 secondes) |
 | `lib/openwaters.ts` | La lecture des réponses d'Open Waters et la limite de 100 degrés carrés |
