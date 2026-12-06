@@ -81,7 +81,31 @@ export type Satellite = {
   annee?: number;
   /** Base de lancement, en clair. */
   base?: string;
+  /** Opérateur ou constellation déduit du nom (Starlink, GPS, Galileo…). */
+  constellation: string;
 };
+
+/** Nom du satellite → opérateur / constellation (les plus connus). L'ordre compte. */
+const CONSTELLATIONS: [RegExp, string][] = [
+  [/^STARLINK/, "Starlink (SpaceX)"], [/^ONEWEB/, "OneWeb (Eutelsat)"], [/^KUIPER/, "Kuiper (Amazon)"],
+  [/^(ISS|ZARYA|POISK|NAUKA|PIRS|UNITY|ZVEZDA)\b/, "Station spatiale internationale"], [/^(CSS|TIANHE|WENTIAN|MENGTIAN|TIANZHOU|SHENZHOU)/, "Tiangong (Chine)"],
+  [/^(SOYUZ|PROGRESS)/, "Soyouz / Progress (Russie)"], [/^(DRAGON|CREW DRAGON|CYGNUS|STARLINER)/, "Cargos et capsules (États-Unis)"],
+  [/\b(GPS|NAVSTAR)\b/, "GPS (États-Unis)"], [/GLONASS/, "GLONASS (Russie)"], [/^(GALILEO|GSAT0)/, "Galileo (Europe)"],
+  [/^BEIDOU/, "BeiDou (Chine)"], [/^(QZS|MICHIBIKI)/, "Michibiki (Japon)"], [/^IRNSS/, "NavIC (Inde)"],
+  [/^IRIDIUM/, "Iridium"], [/^GLOBALSTAR/, "Globalstar"], [/^ORBCOMM/, "Orbcomm"], [/^(FLOCK|DOVE|SKYSAT|PELICAN)/, "Planet"],
+  [/^(NOAA|GOES|JPSS|SUOMI)/, "NOAA (météo États-Unis)"], [/^(METEOSAT|MSG|METOP|MTG)/, "EUMETSAT (météo Europe)"],
+  [/^(FENGYUN|FY-)/, "Fengyun (météo Chine)"], [/^HIMAWARI/, "Himawari (météo Japon)"], [/^(METEOR|ELEKTRO|ARKTIKA)/, "Météo Russie"],
+  [/^SENTINEL/, "Copernicus Sentinel (Europe)"], [/^LANDSAT/, "Landsat (États-Unis)"], [/^(TERRA|AQUA|AURA)\b/, "NASA Terre"],
+  [/^(HST|HUBBLE)/, "Hubble"], [/^(INTELSAT|IS-)/, "Intelsat"], [/^(SES|ASTRA|O3B)/, "SES"], [/^EUTELSAT/, "Eutelsat"],
+  [/^(VIASAT|INMARSAT)/, "Viasat / Inmarsat"], [/^(ECHOSTAR|DIRECTV|SIRIUS|XM)/, "Télévision / radio (États-Unis)"],
+  [/^(YAOGAN|JILIN|GAOFEN)/, "Observation (Chine)"], [/^(COSMOS|KOSMOS)/, "Cosmos (Russie)"], [/^(USA|NROL)\b/, "Militaire (États-Unis)"],
+];
+
+export function constellation(nom: string): string {
+  const n = nom.toUpperCase();
+  for (const [motif, libelle] of CONSTELLATIONS) if (motif.test(n)) return libelle;
+  return "Autres";
+}
 
 /** Codes « OWNER » du catalogue SATCAT de CelesTrak → nom en français (les plus courants). */
 const PAYS: Record<string, string> = {
@@ -123,6 +147,7 @@ export function lireSatellites(elements: unknown, groupe: string): Satellite[] {
         typeObjet: fiche.OBJECT_TYPE ? TYPES[fiche.OBJECT_TYPE] ?? fiche.OBJECT_TYPE : undefined,
         annee: annee > 1950 ? annee : undefined,
         base: fiche.LAUNCH_SITE ? BASES[fiche.LAUNCH_SITE] ?? fiche.LAUNCH_SITE : undefined,
+        constellation: constellation(String(e.OBJECT_NAME ?? "")),
       });
     } catch { /* élément illisible : on l'ignore */ }
   }

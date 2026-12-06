@@ -7,6 +7,7 @@
 // pour rester sous la limite de 120 demandes par minute.
 
 import { NextResponse } from "next/server";
+import { noterSource } from "@/lib/etat-sources.ts";
 import { bateauxDansZone, chercherBateaux, lireZone } from "@/lib/bateaux.ts";
 import { bateauxExemple } from "@/lib/exemple-bateaux.ts";
 import { convertirOpenWaters, limiterZone } from "@/lib/openwaters.ts";
@@ -79,8 +80,10 @@ export async function GET(requete: Request) {
   const enPlus = recherche === null ? bateauxDigitraffic(zone!) : Promise.resolve([]);
   try {
     const donnees = await appelerOpenWaters(chemin);
+    noterSource("bateaux", true);
     return NextResponse.json({ bateaux: fusionnerBateaux(convertirOpenWaters(donnees), await enPlus) });
   } catch (e) {
+    noterSource("bateaux", false, e instanceof Error ? e.message : String(e));
     // Open Waters en panne : on montre au moins ceux de Digitraffic s'il y en a.
     const secours = await enPlus;
     if (secours.length) return NextResponse.json({ bateaux: secours });

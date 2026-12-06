@@ -344,6 +344,8 @@ export default function Carte() {
   const [parametresOuvert, setParametresOuvert] = useState(false);
   const [theme, setTheme] = useState<Theme>("auto");
   const [calme, setCalme] = useState<HeureCalme | null>(null);
+  const [passages, setPassages] = useState(false);
+  const [pannes, setPannes] = useState(0);
   // Météo (radar de pluie et vent), statistiques, vue 3D.
   const [meteo, setMeteo] = useState(false);
   const [statsOuvert, setStatsOuvert] = useState(false);
@@ -1509,6 +1511,7 @@ export default function Carte() {
     setFiltres(lireFiltres(lire<unknown>("vigie-filtres", null)));
     setTheme(themeChoisi());
     setCalme(lire<HeureCalme | null>("vigie-calme", null));
+    setPassages(lire<boolean>("vigie-passages", false));
     setMeteo(lire("vigie-meteo", false));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
     setVeille(lire("vigie-veille", null));
@@ -1568,8 +1571,9 @@ export default function Carte() {
       favoris: [...listeFavoris],
       calme,
       filtres,
+      passages,
     }),
-    [calques.avions, calques.bateaux, calques.trains, calme, filtres],
+    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages],
   );
 
   /** Allume la veille autour de ma position actuelle, ou l'arrête. */
@@ -1624,7 +1628,48 @@ export default function Carte() {
     }
     activerVeille(reglages).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favoris, favorisSeulement, calme, filtres]);
+  }, [favoris, favorisSeulement, calme, filtres, passages]);
+
+  // Voyant de panne : l'état des sources, toutes les 2 minutes.
+  useEffect(() => {
+    const lireEtat = () => fetch("/api/etat").then((r) => r.json())
+      .then((d: { sources?: { etat: string }[] }) => setPannes((d.sources ?? []).filter((x) => x.etat === "panne").length))
+      .catch(() => {});
+    lireEtat();
+    const minuteur = setInterval(lireEtat, 120_000);
+    return () => clearInterval(minuteur);
+  }, []);
+
+  // Passages de l'ISS, appli ouverte (sans veille : sinon le serveur prévient déjà).
+  useEffect(() => {
+    if (!passages || !maPosition || veille) return;
+    let actif = true;
+    let sats: import("@/lib/espace.ts").Satellite[] = [];
+    let chargeLe = 0;
+    const verifier = async () => {
+      const [{ lireSatellites }, { messagePassage, passages: calculer, SATELLITES_PASSAGES }] = await Promise.all([import("@/lib/espace.ts"), import("@/lib/passages.ts")]);
+      if (Date.now() - chargeLe > 6 * 3_600_000) {
+        const d = await fetch("/api/satellites?groupe=stations").then((r) => r.json()).catch(() => null);
+        sats = lireSatellites(d?.elements, "stations").filter((x) => SATELLITES_PASSAGES.has(x.id));
+        chargeLe = Date.now();
+      }
+      if (!actif || dansHeureCalme(calme, new Date())) return;
+      const deja = lire<Record<string, number>>("vigie-passages-vus", {});
+      for (const p of calculer(sats, maPosition.latitude, maPosition.longitude, Date.now(), 11, 10, 20)) {
+        const cle = `${p.id}-${Math.round(p.debut / 600_000)}`;
+        if (!p.visible || deja[cle]) continue;
+        deja[cle] = Date.now();
+        const m = messagePassage(p, Date.now());
+        notifier(m.titre, m.corps, `vigie-passage-${p.id}`);
+      }
+      // On ne garde que les dernières 24 h.
+      ecrire("vigie-passages-vus", Object.fromEntries(Object.entries(deja).filter(([, t]) => Date.now() - t < 86_400_000)));
+    };
+    verifier().catch(() => {});
+    const minuteur = setInterval(() => verifier().catch(() => {}), 60_000);
+    return () => { actif = false; clearInterval(minuteur); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passages, veille, maPosition?.latitude, maPosition?.longitude, calme]);
 
   // 8. Repérer ce qui entre dans le rayon et prévenir.
   useEffect(() => {
@@ -1718,6 +1763,7 @@ export default function Carte() {
             if (maPosition) carteRef.current?.jumpTo({ center: [maPosition.longitude, maPosition.latitude], zoom: 8 });
           }}
           surEspace={() => setEspace(true)}
+          pannes={pannes}
           meteo={meteo}
           surMeteo={() => setMeteo((m) => { ecrire("vigie-meteo", !m); return !m; })}
           surParametres={() => { setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert((o) => !o); }}
@@ -1807,6 +1853,8 @@ export default function Carte() {
           }}
           calme={calme}
           surCalme={(c) => { setCalme(c); ecrire("vigie-calme", c); }}
+          passages={passages}
+          surPassages={(p) => { setPassages(p); ecrire("vigie-passages", p); if (p) preparerNotifications().catch(() => {}); }}
           surFermer={() => setParametresOuvert(false)}
         />
       )}
@@ -1818,7 +1866,7 @@ export default function Carte() {
           surFermer={() => setCiel(false)}
         />
       )}
-      {espace && <Espace surFermer={() => setEspace(false)} />}
+      {espace && <Espace surFermer={() => setEspace(false)} moi={maPosition} />}
       {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} />}
       {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (

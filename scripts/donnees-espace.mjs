@@ -11,7 +11,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export const GROUPES = ["stations", "visual", "gnss", "weather", "science", "resource", "geo"];
+export const GROUPES = ["stations", "visual", "gnss", "weather", "science", "resource", "geo", "starlink", "oneweb"];
+/** Seuls champs utiles au calcul (satellite.js) : fichiers plus légers (Starlink = 9 000 satellites). */
+const CHAMPS = ["OBJECT_NAME", "NORAD_CAT_ID", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
+  "ARG_OF_PERICENTER", "MEAN_ANOMALY", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"];
 const ENTETES = { "User-Agent": "Vigie/1.0 (+https://github.com/timgo211/vigie)", "Accept-Encoding": "gzip, br" };
 
 async function lireJson(url) {
@@ -33,7 +36,8 @@ for (const groupe of GROUPES) {
   const parNumero = new Map((Array.isArray(fiches) ? fiches : []).map((f) => [Number(f.NORAD_CAT_ID), f]));
   const fusion = elements.map((e) => {
     const f = parNumero.get(Number(e.NORAD_CAT_ID));
-    return f ? { ...e, OWNER: f.OWNER, OBJECT_TYPE: f.OBJECT_TYPE, LAUNCH_DATE: f.LAUNCH_DATE, LAUNCH_SITE: f.LAUNCH_SITE } : e;
+    const court = Object.fromEntries(CHAMPS.map((c) => [c, e[c]]));
+    return f ? { ...court, OWNER: f.OWNER, OBJECT_TYPE: f.OBJECT_TYPE, LAUNCH_DATE: f.LAUNCH_DATE, LAUNCH_SITE: f.LAUNCH_SITE } : court;
   });
   await writeFile(join(sortie, `satellites-${groupe}.json`), JSON.stringify(fusion));
   bilan.groupes[groupe] = { satellites: fusion.length, fiches: parNumero.size };
