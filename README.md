@@ -33,6 +33,15 @@ L'étoile ☆ dans la fiche d'un avion ou d'un bateau en fait un **favori** : il
 
 Limite : les alertes marchent tant que Vigie est ouvert (onglet visible). Pour être prévenu appli fermée, il faudra un serveur qui envoie des notifications « push », pas encore fait.
 
+## Installer Vigie sur ton téléphone
+
+Vigie s'installe comme une appli, avec son icône sur l'écran d'accueil et sans barre du navigateur :
+
+- **Android (Chrome)** : touche le bouton **📲 Installer** sous la recherche (ou menu ⋮ → « Installer l'application »).
+- **iPhone (Safari)** : bouton Partager → « Sur l'écran d'accueil ». Sur iPhone, les notifications des alertes ne marchent que dans l'appli installée (iOS 16.4 ou plus récent).
+
+Sans réseau, l'appli affiche une page « Pas de réseau » avec un bouton Réessayer.
+
 ## Les fichiers importants
 
 | Fichier | Rôle |
@@ -56,7 +65,10 @@ Limite : les alertes marchent tant que Vigie est ouvert (onglet visible). Pour �
 | `lib/distance.ts` | Les calculs de distance et le cercle du mode « Autour de moi » |
 | `lib/alertes.ts` | Repérer ce qui entre dans le rayon et rédiger les alertes |
 | `lib/notifications.ts` | Demander la permission et afficher les notifications |
-| `public/sw.js` | Le petit service worker qui affiche les notifications sur téléphone |
+| `public/sw.js` | Le service worker : page hors ligne et notifications sur téléphone |
+| `app/manifest.ts` | Le manifeste qui rend l'appli installable (nom, icône, couleurs) |
+| `components/Installer.tsx` | Le bouton « Installer » (Chrome) |
+| `public/hors-ligne.html` | La page affichée sans réseau |
 | `lib/memoire-appareil.ts` | Retenir favoris et réglages sur l'appareil |
 
 ## Commandes utiles
