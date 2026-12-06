@@ -22,6 +22,7 @@ import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FiltresPlus from "./FiltresPlus";
 import Parametres from "./Parametres";
 import Statistiques, { CLE_STATS } from "./Statistiques";
+import ModeCiel from "./ModeCiel";
 import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
 import { noterPassages, statsVides, type Stats } from "@/lib/stats.ts";
 import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
@@ -237,6 +238,7 @@ export default function Carte() {
   const [meteo, setMeteo] = useState(false);
   const [statsOuvert, setStatsOuvert] = useState(false);
   const [vue3d, setVue3d] = useState(false);
+  const [ciel, setCiel] = useState(false);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
@@ -1250,6 +1252,11 @@ export default function Carte() {
           autourActif={autourActif}
           surAutour={basculerAutour}
           surFiltresPlus={() => { setHistoriqueOuvert(false); setParametresOuvert(false); setFiltresOuvert((o) => !o); }}
+          surCiel={() => {
+            setCiel(true);
+            // Charger les avions autour de moi (dans tous les sens) avant de lever le téléphone.
+            if (maPosition) carteRef.current?.jumpTo({ center: [maPosition.longitude, maPosition.latitude], zoom: 8 });
+          }}
           meteo={meteo}
           surMeteo={() => setMeteo((m) => { ecrire("vigie-meteo", !m); return !m; })}
           surParametres={() => { setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert((o) => !o); }}
@@ -1339,6 +1346,14 @@ export default function Carte() {
           calme={calme}
           surCalme={(c) => { setCalme(c); ecrire("vigie-calme", c); }}
           surFermer={() => setParametresOuvert(false)}
+        />
+      )}
+      {ciel && (
+        <ModeCiel
+          moi={maPosition}
+          avions={avionsVisibles}
+          surChoix={(hex) => { setCiel(false); setSelection({ genre: "avion", hex }); setReplie(false); }}
+          surFermer={() => setCiel(false)}
         />
       )}
       {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} />}

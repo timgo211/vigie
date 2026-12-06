@@ -35,3 +35,11 @@ test("statistiques : passages, compagnies et records", () => {
   // Rien dans le rayon : mêmes stats.
   assert.equal(noterPassages(s, ici, [], [], [], 6000), s);
 });
+
+test("résumé du widget", async () => {
+  const { resumeAutour } = await import("./resume.ts");
+  const avion = { hex: "a", indicatif: "AFR12", latitude: 48.86, longitude: 2.35, altitude: 10000 } as Avion;
+  const r = resumeAutour({ latitude: 48.85, longitude: 2.35, rayonKm: 25 }, [avion, { ...avion, hex: "s", altitude: "sol" } as Avion], [], []);
+  assert.equal(r.avions, 1);
+  assert.match(r.detail, /AFR12/);
+});

@@ -140,3 +140,11 @@ Pour les mettre à jour, télécharger `airports.csv`, `runways.csv` (github.com
 ```
 node scripts/donnees-lieux.mjs <dossier>
 ```
+
+## Météo, 3D, statistiques, mode ciel, widget
+
+- **Météo** : radar de pluie [RainViewer](https://www.rainviewer.com) (usage personnel, lien obligatoire) et vent au sol [Open-Meteo](https://open-meteo.com) (CC BY 4.0), appelés directement par le téléphone.
+- **Vue 3D** : relief Terrain Tiles (AWS Open Data, Mapzen) ; l'avion est placé à sa vraie hauteur au-dessus du terrain.
+- **Statistiques** : gardées sur le téléphone (`vigie-stats`), avions, bateaux et trains passés à moins de 25 km.
+- **Mode « ce que je vois »** (`components/ModeCiel.tsx`, calculs dans `lib/ciel.ts`) : boussole et inclinaison du téléphone, image de l'appareil photo arrière si elle est autorisée.
+- **Widget Android** (`android/.../VigieWidget.java`) : toutes les 30 minutes, ou en touchant ↻, il demande `/api/resume` avec la dernière position connue du téléphone.
