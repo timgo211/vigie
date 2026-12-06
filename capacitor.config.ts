@@ -12,9 +12,9 @@ const config: CapacitorConfig = {
   // Petite page affichée seulement si le site ne répond pas du tout.
   webDir: "appli-hors-ligne",
   server: {
-    url: "https://vigie-2zoc.netlify.app",
+    url: "https://vigie-nqs0.onrender.com",
     // Liens qui restent dans l'appli (le reste s'ouvre dans le navigateur).
-    allowNavigation: ["vigie-2zoc.netlify.app"],
+    allowNavigation: ["vigie-nqs0.onrender.com"],
   },
   android: {
     // Demandé par le module de position en arrière-plan : sinon, Android

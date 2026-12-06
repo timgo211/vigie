@@ -17,6 +17,6 @@ jobs:
     steps:
       - name: Lancer un tour de veille
         env:
-          SITE: ${{ vars.VIGIE_URL || 'https://vigie.onrender.com' }}
+          SITE: ${{ vars.VIGIE_URL || 'https://vigie-nqs0.onrender.com' }}
         # Le serveur peut mettre jusqu'à une minute à se réveiller.
         run: curl -fsS --retry 2 --retry-delay 20 --max-time 90 "$SITE/api/veille/tourner" || echo "Le site ne répond pas pour l'instant."

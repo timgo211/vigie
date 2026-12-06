@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
  */
 public class VigieWidget extends AppWidgetProvider {
 
-    private static final String SITE = "https://vigie-2zoc.netlify.app";
+    private static final String SITE = "https://vigie-nqs0.onrender.com";
     private static final String ACTION_ACTUALISER = "io.github.timgo211.vigie.ACTUALISER_WIDGET";
 
     @Override
