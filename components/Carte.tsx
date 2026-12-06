@@ -232,6 +232,16 @@ export default function Carte() {
         }),
       );
       carte.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+      // Bouton « me localiser » : recentre la carte sur ma position.
+      carte.addControl(
+        new maplibregl.GeolocateControl({
+          positionOptions: { enableHighAccuracy: true },
+          fitBoundsOptions: { maxZoom: 10 },
+          trackUserLocation: false,
+          showAccuracyCircle: false,
+        }),
+        "bottom-right",
+      );
 
       // Se centrer sur l'utilisateur s'il l'accepte.
       navigator.geolocation?.getCurrentPosition(
