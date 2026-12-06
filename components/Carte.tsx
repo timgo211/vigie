@@ -10,8 +10,9 @@ import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, distanceKm, type Point } from "@/lib/distance.ts";
-import { ajouterPositions, orthodromie, type Historique, type InfosVol } from "@/lib/vol.ts";
+import { ajouterPositions, orthodromie, routeCoherente, type Historique, type InfosVol } from "@/lib/vol.ts";
 import type { InfosNavire, TraceNavire } from "@/lib/navire.ts";
+import { trainsMaintenant, type SegmentTrain, type Train } from "@/lib/trains-monde.ts";
 import { messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
@@ -20,6 +21,7 @@ import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
 import FicheGare from "./FicheGare";
+import FicheTrain from "./FicheTrain";
 import Filtres, { type Calques } from "./Filtres";
 import Recherche, { type Resultat } from "./Recherche";
 
@@ -38,6 +40,7 @@ type Selection =
   | { genre: "avion"; hex: string }
   | { genre: "bateau"; mmsi: number }
   | { genre: "gare"; uic: string }
+  | { genre: "train"; id: string }
   | null;
 
 /** Combien de temps un bandeau d'alerte reste affiché. */
@@ -68,7 +71,7 @@ function tailleIcone(champ: string, valeurChoisie: string | number, petite: numb
 }
 
 /** Le calque (filtre) dont dépend chaque genre d'élément. */
-const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains" } as const;
+const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains", train: "trains" } as const;
 
 /** Liste d'avions → GeoJSON (le format qu'attend MapLibre). */
 function avionsVersGeoJSON(avions: Avion[]): GeoJSON.FeatureCollection {
@@ -105,6 +108,23 @@ function garesVersGeoJSON(gares: Gare[]): GeoJSON.FeatureCollection {
     })),
   };
 }
+
+/** Trains en mouvement → GeoJSON. */
+function trainsVersGeoJSON(trains: Train[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: trains.map((t) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [t.longitude, t.latitude] },
+      properties: { id: t.id, nom: t.nom },
+    })),
+  };
+}
+
+/** Les trains en mouvement ne sont demandés qu'à partir de ce zoom. */
+const ZOOM_MIN_TRAINS = 5;
+/** On redemande les tronçons de trains au plus une fois par minute. */
+const RECHARGER_TRAINS_MS = 55_000;
 
 /** Distance en milles nautiques entre le centre de la carte et son coin. */
 function rayonVisibleNM(carte: CarteMapLibre): number {
@@ -147,6 +167,10 @@ export default function Carte() {
   const [gares, setGares] = useState<Gare[]>([]);
   // Dernière zone pour laquelle on a chargé les gares (elles ne bougent pas).
   const zoneGaresRef = useRef<string | null>(null);
+  // Trains en mouvement : tronçons reçus (et pour quelle zone, à quelle heure).
+  const [trains, setTrains] = useState<Train[]>([]);
+  const segmentsTrainsRef = useRef<SegmentTrain[]>([]);
+  const chargementTrainsRef = useRef<{ cle: string; date: number } | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   // Fiche réduite en petit bandeau pendant qu'on bouge la carte.
   const [replie, setReplie] = useState(false);
@@ -204,7 +228,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: false,
-          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL"],
+          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
       );
       carte.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
@@ -230,6 +254,7 @@ export default function Carte() {
       carte.on("load", async () => {
         await ajouterIcone(carte, "avion", "/avion.svg");
         await ajouterIcone(carte, "bateau", "/bateau.svg");
+        await ajouterIcone(carte, "train", "/train.svg");
 
         // Le style commun du texte affiché sous chaque icône (à partir du zoom 8).
         const texte = (champ: string) => ({
@@ -268,6 +293,24 @@ export default function Carte() {
         carte.addLayer({
           id: "gares-noms", type: "symbol", source: "gares", minzoom: 10,
           layout: { "text-field": ["get", "nom"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.2], "text-optional": true },
+          paint: peintureTexte,
+        });
+
+        // Les trains en mouvement (position estimée) : rond violet, nom au zoom 9.
+        carte.addSource("trains", { type: "geojson", data: trainsVersGeoJSON([]) });
+        carte.addLayer({
+          id: "trains", type: "symbol", source: "trains",
+          layout: {
+            "icon-image": "train",
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.4, 9, 0.7],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "text-field": ["step", ["zoom"], "", 9, ["get", "nom"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 11,
+            "text-offset": [0, 1.3],
+            "text-optional": true,
+          } as never,
           paint: peintureTexte,
         });
 
@@ -360,13 +403,18 @@ export default function Carte() {
           const mmsi = Number(e.features?.[0]?.properties?.mmsi);
           if (mmsi) { setSelection({ genre: "bateau", mmsi }); setReplie(false); }
         });
+        carte.on("click", "trains", (e) => {
+          if (carte.queryRenderedFeatures(e.point, { layers: ["avions", "bateaux"] }).length) return;
+          const id = e.features?.[0]?.properties?.id;
+          if (typeof id === "string") { setSelection({ genre: "train", id }); setReplie(false); }
+        });
         carte.on("click", "gares", (e) => {
           // Avions et bateaux ont la priorité s'ils sont sous le doigt.
-          if (carte.queryRenderedFeatures(e.point, { layers: ["avions", "bateaux"] }).length) return;
+          if (carte.queryRenderedFeatures(e.point, { layers: ["avions", "bateaux", "trains"] }).length) return;
           const uic = e.features?.[0]?.properties?.uic;
           if (typeof uic === "string") { setSelection({ genre: "gare", uic }); setReplie(false); }
         });
-        for (const calque of ["avions", "bateaux", "gares"]) {
+        for (const calque of ["avions", "bateaux", "gares", "trains"]) {
           carte.on("mouseenter", calque, () => (carte.getCanvas().style.cursor = "pointer"));
           carte.on("mouseleave", calque, () => (carte.getCanvas().style.cursor = ""));
         }
@@ -423,7 +471,25 @@ export default function Carte() {
       zoneGaresRef.current = null;
       setGares([]);
     }
+    // Les trains en mouvement : on recharge les tronçons au plus une fois par
+    // minute (ou quand la zone change), et on recalcule leur position à chaque tour.
+    if (actifs.trains && carte.getZoom() >= ZOOM_MIN_TRAINS) {
+      const cle = `${zoneVisible(carte)}&zoom=${Math.floor(carte.getZoom())}`;
+      const dernier = chargementTrainsRef.current;
+      if (!dernier || dernier.cle !== cle || Date.now() - dernier.date > RECHARGER_TRAINS_MS) {
+        chargementTrainsRef.current = { cle, date: Date.now() };
+        taches.push(
+          chargerJSON(`/api/trains-monde?${cle}`)
+            .then((d) => { segmentsTrainsRef.current = d.segments; })
+            .catch(() => { chargementTrainsRef.current = null; }),
+        );
+      }
+    } else {
+      segmentsTrainsRef.current = [];
+      chargementTrainsRef.current = null;
+    }
     await Promise.all(taches);
+    setTrains(trainsMaintenant(segmentsTrainsRef.current, Date.now()));
   }, []);
 
   useEffect(() => {
@@ -456,6 +522,10 @@ export default function Carte() {
   useEffect(() => {
     (carteRef.current?.getSource("gares") as GeoJSONSource | undefined)?.setData(garesVersGeoJSON(gares));
   }, [gares, carteChargee]);
+
+  useEffect(() => {
+    (carteRef.current?.getSource("trains") as GeoJSONSource | undefined)?.setData(trainsVersGeoJSON(trains));
+  }, [trains, carteChargee]);
 
   // 3 bis. Charger les détails du vol de l'avion choisi.
   const hexChoisi = selection?.genre === "avion" ? selection.hex : null;
@@ -497,7 +567,9 @@ export default function Carte() {
       if (deja.length > 0) {
         traits.push({ type: "Feature", properties: { partie: "fait" }, geometry: { type: "LineString", coordinates: [...deja, ici] } });
       }
-      for (const aeroport of [vol?.infos?.depart, vol?.infos?.arrivee]) {
+      // Route annoncée qui ne colle pas avec la position et le cap : on ne la dessine pas.
+      const routeOk = routeCoherente(avionDuTrajet, vol?.infos?.depart, vol?.infos?.arrivee);
+      for (const aeroport of routeOk ? [vol?.infos?.depart, vol?.infos?.arrivee] : []) {
         if (aeroport) {
           traits.push({
             type: "Feature", properties: { partie: "aeroport", code: aeroport.iata ?? aeroport.icao ?? "" },
@@ -506,7 +578,7 @@ export default function Carte() {
         }
       }
       // Du départ jusqu'à la première position vue (estimé : route directe).
-      const depart = vol?.infos?.depart;
+      const depart = routeOk ? vol?.infos?.depart : null;
       if (depart) {
         const premier = deja.length > 0 ? { longitude: deja[0][0], latitude: deja[0][1] } : avionDuTrajet;
         traits.push({
@@ -514,7 +586,7 @@ export default function Carte() {
           geometry: { type: "LineString", coordinates: orthodromie(depart, premier) },
         });
       }
-      const arrivee = vol?.infos?.arrivee;
+      const arrivee = routeOk ? vol?.infos?.arrivee : null;
       if (arrivee && avionDuTrajet.altitude !== "sol") {
         traits.push({
           type: "Feature", properties: { partie: "avenir" },
@@ -550,6 +622,7 @@ export default function Carte() {
     carte.setLayoutProperty("bateaux", "visibility", calques.bateaux ? "visible" : "none");
     carte.setLayoutProperty("gares", "visibility", calques.trains ? "visible" : "none");
     carte.setLayoutProperty("gares-noms", "visibility", calques.trains ? "visible" : "none");
+    carte.setLayoutProperty("trains", "visibility", calques.trains ? "visible" : "none");
     if (!calques.trains) zoneGaresRef.current = null;
     // On efface l'erreur et la fiche d'un calque qu'on vient de cacher.
     setErreurs((x) => ({
@@ -792,6 +865,7 @@ export default function Carte() {
   const avionChoisi = selection?.genre === "avion" ? avions.find((a) => a.hex === selection.hex) : undefined;
   const bateauChoisi = selection?.genre === "bateau" ? bateaux.find((b) => b.mmsi === selection.mmsi) : undefined;
   const gareChoisie = selection?.genre === "gare" ? gares.find((g) => g.uic === selection.uic) : undefined;
+  const trainChoisi = selection?.genre === "train" ? trains.find((t) => t.id === selection.id) : undefined;
   const messages = [erreurs.carte, erreurs.avions, erreurs.bateaux, erreurs.trains].filter(Boolean);
 
   return (
@@ -865,6 +939,15 @@ export default function Carte() {
           surFermer={() => setSelection(null)}
           favori={favoris.has(idBateau(bateauChoisi.mmsi))}
           surFavori={() => basculerFavori(idBateau(bateauChoisi.mmsi))}
+          replie={replie}
+          surReduire={() => setReplie(true)}
+          surDeplier={() => setReplie(false)}
+        />
+      )}
+      {trainChoisi && (
+        <FicheTrain
+          train={trainChoisi}
+          surFermer={() => setSelection(null)}
           replie={replie}
           surReduire={() => setReplie(true)}
           surDeplier={() => setReplie(false)}

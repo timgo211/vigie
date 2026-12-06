@@ -3,7 +3,7 @@
 // arrivent, les détails du vol (compagnie, départ, arrivée, photo…).
 import type { Avion } from "@/lib/avions.ts";
 import { distanceKm } from "@/lib/distance.ts";
-import { minutesRestantes, type Aeroport } from "@/lib/vol.ts";
+import { minutesRestantes, routeCoherente, type Aeroport } from "@/lib/vol.ts";
 import type { DetailsVol } from "./Carte";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
 
@@ -56,8 +56,12 @@ function tendance(vitesseVerticale: number | null): string {
 
 export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
-  const infos = vol?.infos ?? null;
-  const reste = distanceRestanteKm !== null && avion.altitude !== "sol" ? minutesRestantes(distanceRestanteKm, avion.vitesse) : null;
+  const infosBrutes = vol?.infos ?? null;
+  // La base d'indicatifs se trompe parfois de route : si elle ne colle pas
+  // avec la position et le cap de l'avion, on ne l'affiche pas.
+  const routeDouteuse = infosBrutes !== null && !routeCoherente(avion, infosBrutes.depart, infosBrutes.arrivee);
+  const infos = infosBrutes && routeDouteuse ? { ...infosBrutes, depart: null, arrivee: null } : infosBrutes;
+  const reste = !routeDouteuse && distanceRestanteKm !== null && avion.altitude !== "sol" ? minutesRestantes(distanceRestanteKm, avion.vitesse) : null;
   const arriveeVers = reste !== null
     ? new Date(Date.now() + reste * 60_000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
     : null;
@@ -136,7 +140,13 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
         {infos?.proprietaire && (<><dt>Propriétaire</dt><dd>{infos.proprietaire}</dd></>)}
         <dt>Transpondeur</dt><dd>{avion.squawk === "7700" ? "7700 (urgence)" : ou(avion.squawk)}</dd>
       </dl>
-      {vol && !infos?.depart && (
+      {routeDouteuse && infosBrutes && (
+        <p className="fiche-note">
+          Route annoncée douteuse ({infosBrutes.depart?.iata ?? "?"} → {infosBrutes.arrivee?.iata ?? "?"}) : l'avion ne va pas dans
+          cette direction, elle n'est donc pas affichée.
+        </p>
+      )}
+      {vol && !routeDouteuse && !infos?.depart && (
         <p className="fiche-note">Départ et arrivée inconnus pour ce vol.</p>
       )}
       {(infos?.arrivee || infos?.depart) && (

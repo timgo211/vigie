@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ajouterPositions, convertirAdsbdb, minutesRestantes, OUBLI_HISTORIQUE_MS, orthodromie, type Historique } from "./vol.ts";
+import { ajouterPositions, convertirAdsbdb, minutesRestantes, OUBLI_HISTORIQUE_MS, orthodromie, type Historique, capVers, routeCoherente } from "./vol.ts";
 import { distanceKm } from "./distance.ts";
 
 test("convertirAdsbdb lit compagnie, aéroports et photo", () => {
@@ -50,4 +50,20 @@ test("orthodromie part du départ et finit à l'arrivée", () => {
 test("minutesRestantes", () => {
   assert.equal(minutesRestantes(463, 250), 60);
   assert.equal(minutesRestantes(100, 0), null);
+});
+
+test("routeCoherente repère une route annoncée fausse (DLH35N près de Genève, cap 222°, NCE → MUC)", () => {
+  const nice = { latitude: 43.665, longitude: 7.215 };
+  const munich = { latitude: 48.354, longitude: 11.786 };
+  const avion = { latitude: 46.45, longitude: 6.0, cap: 222 };
+  assert.equal(routeCoherente(avion, nice, munich), false);
+  // Le même avion qui vole vers Munich : route crédible.
+  assert.equal(routeCoherente({ ...avion, latitude: 45.5, longitude: 8.5, cap: 35 }, nice, munich), true);
+  // Pas d'arrivée connue : rien à juger.
+  assert.equal(routeCoherente(avion, nice, null), true);
+});
+
+test("capVers donne le nord et l'est", () => {
+  assert.ok(Math.abs(capVers({ latitude: 0, longitude: 0 }, { latitude: 10, longitude: 0 }) - 0) < 0.01);
+  assert.ok(Math.abs(capVers({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 10 }) - 90) < 0.01);
 });
