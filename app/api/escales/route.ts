@@ -27,19 +27,31 @@ export async function GET(requete: Request) {
     return r.json();
   };
   try {
-    const id = idDepuisRecherche(await lire(`/vessels/search?query=${mmsi}&datasets[0]=public-global-vessel-identity:latest`), mmsi);
+    const recherche = await lire(`/vessels/search?query=${mmsi}&datasets[0]=public-global-vessel-identity:latest`);
+    const id = idDepuisRecherche(recherche, mmsi);
     let escales: Escale[] = [];
+    let brutes = 0;
+    let format: { cles: string[]; visite: string[] } | null = null;
     if (id) {
       const jour = (ms: number) => new Date(ms).toISOString().slice(0, 10);
       const fin = Date.now(), debut = fin - 183 * 86_400_000;
-      escales = convertirEscales(await lire(
+      const evenements = await lire(
         `/events?datasets[0]=public-global-port-visits-events:latest&vessels[0]=${encodeURIComponent(id)}` +
         `&start-date=${jour(debut)}&end-date=${jour(fin)}&limit=30&offset=0`,
-      )).slice(0, 15);
+      );
+      brutes = Array.isArray(evenements?.entries) ? evenements.entries.length : -1;
+      // Les noms des champs du premier événement, pour vérifier le format lu.
+      if (brutes > 0) {
+        const e0 = evenements.entries[0] as Record<string, unknown>;
+        format = { cles: Object.keys(e0), visite: Object.keys((e0.port_visit ?? e0.portVisit ?? {}) as object) };
+      }
+      escales = convertirEscales(evenements).slice(0, 15);
     }
     cache.set(mmsi, { date: Date.now(), escales });
     if (cache.size > 300) cache.clear();
-    return NextResponse.json({ escales });
+    // « diagnostic » : de quoi comprendre une liste vide (navire trouvé ? combien d'événements ?).
+    const entrees = (recherche as { entries?: unknown[] } | null)?.entries;
+    return NextResponse.json({ escales, diagnostic: { navires: Array.isArray(entrees) ? entrees.length : -1, id: Boolean(id), evenements: brutes, format } });
   } catch (e) {
     console.error("Global Fishing Watch :", e);
     return NextResponse.json({ erreur: "Escales indisponibles." }, { status: 502 });
