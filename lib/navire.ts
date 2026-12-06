@@ -55,7 +55,24 @@ export function drapeau(code: string | undefined): string | null {
   return `${emoji} ${c}`;
 }
 
-export function convertirDetail(reponse: ReponseDetail): InfosNavire {
+/**
+ * L'heure d'arrivée AIS n'a pas d'année (juste mois, jour, heure) : la source
+ * en met parfois une fausse (2001…). On la place dans l'année qui la rend la
+ * plus proche d'aujourd'hui.
+ */
+export function corrigerAnnee(eta: number, maintenant = Date.now()): number {
+  const d = new Date(eta);
+  const annee = new Date(maintenant).getUTCFullYear();
+  let meilleure = eta;
+  let ecart = Infinity;
+  for (const a of [annee - 1, annee, annee + 1]) {
+    const essai = Date.UTC(a, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
+    if (Math.abs(essai - maintenant) < ecart) { ecart = Math.abs(essai - maintenant); meilleure = essai; }
+  }
+  return meilleure;
+}
+
+export function convertirDetail(reponse: ReponseDetail, maintenant = Date.now()): InfosNavire {
   const p = reponse?.properties ?? {};
   const r = p.particulars ?? {};
   // Dimensions : celles du registre si on les a, sinon celles annoncées par AIS
@@ -71,7 +88,7 @@ export function convertirDetail(reponse: ReponseDetail): InfosNavire {
     largeur: positif(r.beam) ?? largeurAis,
     tirantEau: positif(p.draught),
     destination: p.destination?.trim() || null,
-    eta: Number.isNaN(eta) ? null : eta,
+    eta: Number.isNaN(eta) ? null : corrigerAnnee(eta, maintenant),
     pres: p.near?.trim() || null,
     anneeConstruction: positif(r.year_built),
     proprietaire: r.owner?.trim() || r.operator?.trim() || null,
