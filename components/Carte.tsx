@@ -299,10 +299,11 @@ function ajouterDecor3D(carte: CarteMapLibre) {
 }
 
 /** Montre ou cache la carte 3D (relief, bâtiments, forêts). */
-function montrerDecor3D(carte: CarteMapLibre, oui: boolean) {
+function montrerDecor3D(carte: CarteMapLibre, oui: boolean, relief = oui) {
   if (oui) ajouterDecor3D(carte);
   for (const id of COUCHES_DECOR_3D) if (carte.getLayer(id)) carte.setLayoutProperty(id, "visibility", oui ? "visible" : "none");
-  carte.setTerrain(oui ? { source: "relief", exaggeration: ACCENT_RELIEF } : null);
+  // On ne touche au relief que s'il change (le remettre recharge toutes ses tuiles).
+  if (relief !== !!carte.getTerrain()) carte.setTerrain(relief ? { source: "relief", exaggeration: ACCENT_RELIEF } : null);
 }
 
 export default function Carte() {
@@ -553,7 +554,11 @@ export default function Carte() {
       return;
     }
 
-    montrerDecor3D(carte, true);
+    // Cockpit d'un bateau, d'un train ou d'un bus : SANS relief. Au niveau de la mer,
+    // le relief (avec la profondeur des fonds marins) mettait la caméra sous la
+    // surface ; et en ville, il n'apporte rien. La carte reste plate et nette.
+    const cockpitAuSol = vue === "cockpit" && !("hex" in objet3d);
+    montrerDecor3D(carte, true, !cockpitAuSol);
     const ACCENT = ACCENT_RELIEF;
 
     // Un carré de `cote` mètres autour d'un point.
@@ -596,6 +601,34 @@ export default function Carte() {
       // des murs géants pour un train ou un bateau : on les cache.
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
       if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", estAvion ? "visible" : "none");
+      if (cockpitAuSol) {
+        // Caméra simple et sûre : on regarde un point devant soi, carte presque à l'horizontale
+        // (on voit l'horizon et le ciel), sans altitude à calculer.
+        carte.setMaxPitch(85);
+        carte.setMinPitch(0);
+        carte.setCenterClampedToGround(true);
+        carte.setCenterElevation(0);
+        if (pendantEntree) return;
+        const devantM = estTrain ? 250 : 400;
+        const a = (cap * Math.PI) / 180;
+        const devant: [number, number] = [
+          lon + (devantM * Math.sin(a)) / (111_320 * Math.cos((lat * Math.PI) / 180)),
+          lat + (devantM * Math.cos(a)) / 111_320,
+        ];
+        const zoomVise = estTrain ? 16.5 : 15.5;
+        const pasEncoreEnPlace = Math.abs(carte.getPitch() - 80) > 2 || Math.abs(carte.getZoom() - zoomVise) > 0.2;
+        if (premiereFois || pasEncoreEnPlace) {
+          // Se mettre en place (vite), même si une autre mise à jour arrive entre-temps.
+          carte.easeTo({ center: devant, zoom: zoomVise, pitch: 80, bearing: cap, duration: 1200 });
+        } else {
+          // Suivre le mouvement (seulement si l'engin a bougé), en continu jusqu'à la prochaine position.
+          const c = carte.getCenter();
+          if (Math.abs(c.lng - devant[0]) + Math.abs(c.lat - devant[1]) > 0.00003 || Math.abs(carte.getBearing() - cap) > 1) {
+            carte.easeTo({ center: devant, zoom: zoomVise, pitch: 80, bearing: cap, duration: 4800, easing: (t) => t });
+          }
+        }
+        return;
+      }
       // Train et bateau : caméra un peu au-dessus (vue « cabine surélevée ») : on voit plus
       // loin, et l'image satellite reste nette (elle est floue tout près du sol).
       const hauteurYeux = estAvion ? Math.max(h, 30) : estTrain ? 40 : 50;

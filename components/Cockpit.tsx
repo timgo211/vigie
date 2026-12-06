@@ -54,19 +54,20 @@ function Cadre({ style }: { style: StyleCockpit }) {
   } else if (style === "train") {
     dessin = (
       <>
-        <polygon points="0,0 1000,0 1000,90 0,90" fill={CADRE} />
-        <polygon points="0,90 55,90 35,640 0,640" fill={CADRE} />
-        <polygon points="1000,90 945,90 965,640 1000,640" fill={CADRE} />
+        {/* Cabine : toit fin et montants droits très fins, pour voir toute la largeur. */}
+        <rect x="0" y="0" width="1000" height="35" fill={CADRE} />
+        <rect x="0" y="35" width="14" height="600" fill={CADRE} />
+        <rect x="986" y="35" width="14" height="600" fill={CADRE} />
         <path d="M0 630 L1000 630 L1000 1000 L0 1000Z" fill={TABLEAU} />
-        <rect x="430" y="88" width="140" height="10" fill="#0f172a" />
+        <rect x="440" y="33" width="120" height="8" fill="#0f172a" />
       </>
     );
   } else {
     // Passerelle de navire : grande baie vitrée avec montants réguliers.
     dessin = (
       <>
-        <rect x="0" y="0" width="1000" height="190" fill={CADRE} />
-        {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={i * 200 - 9} y="190" width="18" height="430" fill={CADRE} />)}
+        <rect x="0" y="0" width="1000" height="40" fill={CADRE} />
+        {[0, 1, 2, 3].map((i) => <rect key={i} x={i * 333 - (i === 0 ? 0 : i === 3 ? 12 : 6)} y="40" width="12" height="580" fill={CADRE} />)}
         <path d="M0 620 L1000 620 L1000 1000 L0 1000Z" fill={TABLEAU} />
       </>
     );
