@@ -113,7 +113,7 @@ function Nd({ x, y, cap }: { x: number; y: number; cap: string }) {
       <path d={`M${x + 15} ${y + 120} A65 65 0 0 1 ${x + 135} ${y + 120}`} stroke="#e2e8f0" strokeWidth="2" fill="none" />
       <path d={`M${x + 75} ${y + 130} l-8 -14 h16Z`} fill="#facc15" />
       <path d={`M${x + 75} ${y + 116} L${x + 95} ${y + 50}`} stroke="#d946ef" strokeWidth="3" />
-      <text x={x + 75} y={y + 30} fontSize="18" fill="#22c55e" textAnchor="middle">{cap}</text>
+      <text x={x + 75} y={y + 30} fontSize="18" fill="#22c55e" textAnchor="middle">CAP {cap}</text>
     </g>
   );
 }
