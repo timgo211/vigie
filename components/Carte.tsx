@@ -1578,6 +1578,12 @@ export default function Carte() {
           ...(maPosition ? [{ type: "Feature" as const, properties: {}, geometry: { type: "Point" as const, coordinates: [maPosition.longitude, maPosition.latitude] } }] : []),
         ],
       });
+      // Cadrer la carte sur la zone.
+      const lonsZ = zoneAlerte.map((c) => c[0]), latsZ = zoneAlerte.map((c) => c[1]);
+      carte.fitBounds([[Math.min(...lonsZ), Math.min(...latsZ)], [Math.max(...lonsZ), Math.max(...latsZ)]], {
+        padding: window.innerWidth >= 700 ? { top: 40, bottom: 40, right: 40, left: 360 } : { top: 200, bottom: Math.round(window.innerHeight * 0.45), left: 30, right: 30 },
+        maxZoom: 13,
+      });
       return;
     }
     if (!maPosition) return;
@@ -1732,6 +1738,11 @@ export default function Carte() {
     }),
     [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages, choixPassages, zoneAlerte, filtresAlertes],
   );
+
+  /** Ferme les panneaux du bas (un seul à la fois : sinon ils se superposaient). */
+  const fermerPanneaux = () => {
+    setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert(false); setStatsOuvert(false); setOutil(null);
+  };
 
   /** Change les alertes de passage (depuis ⚙ Paramètres ou 🪐 Espace) et les retient. */
   const changerChoixPassages = useCallback((c: ChoixPassages) => {
@@ -1965,19 +1976,19 @@ export default function Carte() {
           calques={calques}
           surChangement={setCalques}
           autourActif={autourActif}
-          surAutour={basculerAutour}
-          surFiltresPlus={() => { setHistoriqueOuvert(false); setParametresOuvert(false); setFiltresOuvert((o) => !o); }}
+          surAutour={() => { if (!autourActif) fermerPanneaux(); basculerAutour(); }}
+          surFiltresPlus={() => { const o = filtresOuvert; fermerPanneaux(); setFiltresOuvert(!o); }}
           surCiel={() => {
             setCiel(true);
             // Charger les avions autour de moi (dans tous les sens) avant de lever le téléphone.
             if (maPosition) carteRef.current?.jumpTo({ center: [maPosition.longitude, maPosition.latitude], zoom: 8 });
           }}
           surEspace={() => setEspace(true)}
-          surOutils={() => setOutil((o) => (o ? null : "menu"))}
+          surOutils={() => { const o = outil; fermerPanneaux(); setOutil(o === "menu" ? null : "menu"); }}
           pannes={pannes}
           meteo={meteo}
           surMeteo={() => setMeteo((m) => { ecrire("vigie-meteo", !m); return !m; })}
-          surParametres={() => { setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert((o) => !o); }}
+          surParametres={() => { const o = parametresOuvert; fermerPanneaux(); setParametresOuvert(!o); }}
           filtresPlusActifs={filtresActifs(filtres)}
         />
       </div>
@@ -1997,7 +2008,7 @@ export default function Carte() {
           <button type="button" className="filtre" onClick={() => finirZone(false)}>✕</button>
         </div>
       )}
-      {autourActif && !dessinZone && (
+      {autourActif && !dessinZone && !selection && !filtresOuvert && !parametresOuvert && !outil && !historiqueOuvert && !statsOuvert && (
         <AutourDeMoi
           zone={zoneAlerte}
           surDessinerZone={() => setDessinZone([])}
