@@ -634,7 +634,7 @@ export default function Carte() {
     if (!maPosition) return setNoteVeille("Position inconnue : autorise la localisation.");
     setNoteVeille("Activation…");
     const reglages = reglagesVeille(maPosition, rayonKm, favoris, favorisSeulement);
-    const probleme = await activerVeille(reglages).catch(() => "Impossible d'activer la veille pour l'instant.");
+    const probleme = await activerVeille(reglages, setNoteVeille).catch(() => "Impossible d'activer la veille pour l'instant.");
     if (probleme) return setNoteVeille(probleme);
     const lieu = { latitude: reglages.latitude, longitude: reglages.longitude, rayonKm };
     setVeille(lieu);
