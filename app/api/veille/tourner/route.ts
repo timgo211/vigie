@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { boite, stockageDurable } from "@/lib/boite.ts";
 import { verifierVeilles } from "@/lib/verifier-veilles.ts";
+import { limiter } from "@/lib/securite.ts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -12,7 +13,10 @@ export const maxDuration = 60;
 const ECART_MIN_MS = 4 * 60_000;
 let dernierTour = 0;
 
-export async function GET() {
+export async function GET(requete: Request) {
+  // Pas plus de 10 appels par minute et par IP (évite de faire lire le stockage en boucle).
+  const refus = limiter(requete, "tourner", 10, 60_000);
+  if (refus) return refus;
   if (!stockageDurable()) return NextResponse.json({ fait: false, raison: "pas de stockage" });
   // Date du dernier tour : en mémoire, et dans le stockage (survit aux redémarrages).
   const reglages = boite("reglages");

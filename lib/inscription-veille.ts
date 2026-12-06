@@ -1,6 +1,7 @@
 // Côté serveur : allumer (POST) ou arrêter (DELETE) la veille d'un téléphone.
 // Adresse : /api/veille/inscription (app/api/veille/inscription/route.ts).
 import { veilleConfiguree } from "./push.ts";
+import { clesPushValides, endpointPushValide, limiter, lireJson } from "./securite.ts";
 import { enregistrerVeille, supprimerVeille, type Abonnement } from "./stockage-veilles.ts";
 import { lireReglages } from "./veille.ts";
 
@@ -11,14 +12,17 @@ function erreur(message: string, statut: number): Response {
 /** Vérifie qu'on a bien reçu un abonnement de navigateur. */
 function lireAbonnement(brut: unknown): Abonnement | null {
   const a = brut as Abonnement | null;
-  if (!a || typeof a.endpoint !== "string" || !a.endpoint.startsWith("https://")) return null;
-  if (typeof a.keys?.p256dh !== "string" || typeof a.keys?.auth !== "string") return null;
+  // Seulement vers un vrai service de notification, avec des clés de la bonne forme.
+  if (!a || !endpointPushValide(a.endpoint) || !clesPushValides(a.keys)) return null;
   return { endpoint: a.endpoint, keys: { p256dh: a.keys.p256dh, auth: a.keys.auth } };
 }
 
 export async function inscriptionVeille(requete: Request): Promise<Response> {
   if (!(await veilleConfiguree())) return erreur("Les alertes appli fermée ne sont pas encore configurées sur le serveur.", 503);
-  const corps = await requete.json().catch(() => null);
+  // 10 demandes par 10 minutes et par adresse IP : largement assez pour un téléphone.
+  const refus = limiter(requete, "inscription", 10, 10 * 60_000);
+  if (refus) return refus;
+  const corps = (await lireJson(requete)) as Record<string, unknown> | null;
 
   if (requete.method === "POST") {
     const abonnement = lireAbonnement(corps?.abonnement);
@@ -35,7 +39,7 @@ export async function inscriptionVeille(requete: Request): Promise<Response> {
   }
 
   if (requete.method === "DELETE") {
-    if (typeof corps?.endpoint !== "string") return erreur("Demande invalide.", 400);
+    if (!endpointPushValide(corps?.endpoint)) return erreur("Demande invalide.", 400);
     try {
       await supprimerVeille(corps.endpoint);
       return Response.json({ ok: true });

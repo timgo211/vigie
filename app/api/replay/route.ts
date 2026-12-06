@@ -1,5 +1,6 @@
 // /api/replay?lat=..&lon=.. : les photos des 24 dernières heures autour d'un lieu
 // de veille (enregistrées toutes les 5 minutes par la veille).
+import { limiter, lireJson } from "@/lib/securite.ts";
 import { NextResponse } from "next/server";
 import { lieuReplay } from "@/lib/replay.ts";
 import { ajouterLieuReplay, journee, lieuxReplay, retirerLieuReplay } from "@/lib/stockage-replay.ts";
@@ -23,7 +24,9 @@ export async function GET(requete: Request) {
 
 /** Enregistrer un lieu pour le replay : { latitude, longitude, rayonKm } (POST) ou l'oublier (DELETE). */
 export async function POST(requete: Request) {
-  const c = (await requete.json().catch(() => null)) as { latitude?: unknown; longitude?: unknown; rayonKm?: unknown } | null;
+  const refus = limiter(requete, "replay", 10, 10 * 60_000);
+  if (refus) return refus;
+  const c = (await lireJson(requete)) as { latitude?: unknown; longitude?: unknown; rayonKm?: unknown } | null;
   const latitude = Number(c?.latitude), longitude = Number(c?.longitude), rayonKm = Math.min(50, Math.max(5, Number(c?.rayonKm) || 30));
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
     return NextResponse.json({ erreur: "Lieu invalide." }, { status: 400 });
@@ -35,6 +38,8 @@ export async function POST(requete: Request) {
 }
 
 export async function DELETE(requete: Request) {
+  const refus = limiter(requete, "replay", 10, 10 * 60_000);
+  if (refus) return refus;
   const p = new URL(requete.url).searchParams;
   const latitude = Number(p.get("lat")), longitude = Number(p.get("lon"));
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return NextResponse.json({ erreur: "Lieu invalide." }, { status: 400 });

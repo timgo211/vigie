@@ -11,9 +11,10 @@ import type { Avion } from "./avions.ts";
 import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
 import { autourDe } from "./distance.ts";
+import { cercleDeZone, dansZone, lireZone, type Zone } from "./zone.ts";
 import { lireChoixPassages, type ChoixPassages } from "./choix-passages.ts";
 import { dansHeureCalme, lireCalme, type HeureCalme } from "./calme.ts";
-import { filtrerAvions, filtrerBateaux, filtrerTrains, lireFiltres, type FiltresDetail } from "./filtres.ts";
+import { filtresActifs, filtrerAvions, filtrerBateaux, filtrerTrains, lireFiltres, type FiltresDetail } from "./filtres.ts";
 import { idTrain, messagesAlerte, type MessageAlerte, type Proximite } from "./alertes.ts";
 
 /** Les rayons acceptés pour une veille, en kilomètres. */
@@ -44,6 +45,10 @@ export type ReglagesVeille = {
   passages: boolean;
   /** Lesquels, et aussi les passages non visibles à l'œil nu ou pas. */
   choixPassages: ChoixPassages;
+  /** Zone dessinée : on ne prévient que pour ce qui est dedans (null = le cercle). */
+  zone: Zone | null;
+  /** Filtres propres aux alertes (compagnie, type d'appareil…), en plus de ceux de la carte. */
+  filtresAlertes: FiltresDetail | null;
 };
 
 /**
@@ -64,10 +69,14 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
   const favoris = Array.isArray(r.favoris)
     ? r.favoris.filter((f): f is string => typeof f === "string" && /^[abt]-[0-9a-z]{1,12}$/.test(f)).slice(0, 200)
     : [];
+  // Zone dessinée : le lieu et le rayon deviennent le cercle qui contient la zone.
+  const zone = lireZone(r.zone);
+  const cercle = zone ? cercleDeZone(zone) : { latitude: lat, longitude: lon, rayonKm: rayon };
+  const filtresAlertes = r.filtresAlertes ? lireFiltres(r.filtresAlertes) : null;
   return {
-    latitude: lat,
-    longitude: lon,
-    rayonKm: rayon,
+    ...cercle,
+    zone,
+    filtresAlertes: filtresAlertes && filtresActifs(filtresAlertes) ? filtresAlertes : null,
     avions: r.avions !== false,
     bateaux: r.bateaux !== false,
     trains: r.trains !== false,
@@ -95,14 +104,21 @@ export function lireVus(brut: unknown): DejaVus {
 /** Ce qui est dans le rayon du lieu surveillé, au format des alertes. */
 export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux: Bateau[], trains: Train[] = []): Proximite[] {
   const lieu = { latitude: reglages.latitude, longitude: reglages.longitude };
+  // Filtres de la carte, puis ceux des alertes, puis la zone dessinée.
+  const fa = reglages.filtresAlertes;
+  const z = reglages.zone;
+  const garder = <T extends { latitude: number; longitude: number }>(liste: T[]) => (z ? liste.filter((x) => dansZone(x.latitude, x.longitude, z)) : liste);
+  const avionsF = garder(fa ? filtrerAvions(filtrerAvions(avions, reglages.filtres), fa) : filtrerAvions(avions, reglages.filtres));
+  const bateauxF = garder(fa ? filtrerBateaux(filtrerBateaux(bateaux, reglages.filtres), fa) : filtrerBateaux(bateaux, reglages.filtres));
+  const trainsF = garder(fa ? filtrerTrains(filtrerTrains(trains, reglages.filtres), fa) : filtrerTrains(trains, reglages.filtres));
   return [
-    ...(reglages.avions ? autourDe(filtrerAvions(avions, reglages.filtres), lieu, reglages.rayonKm) : []).map((a): Proximite => ({
+    ...(reglages.avions ? autourDe(avionsF, lieu, reglages.rayonKm) : []).map((a): Proximite => ({
       id: `a-${a.hex}`, genre: "avion", libelle: a.indicatif || a.immatriculation || a.hex, distance: a.distance,
     })),
-    ...(reglages.bateaux ? autourDe(filtrerBateaux(bateaux, reglages.filtres), lieu, reglages.rayonKm) : []).map((b): Proximite => ({
+    ...(reglages.bateaux ? autourDe(bateauxF, lieu, reglages.rayonKm) : []).map((b): Proximite => ({
       id: `b-${b.mmsi}`, genre: "bateau", libelle: b.nom ?? String(b.mmsi), distance: b.distance,
     })),
-    ...(reglages.trains ? autourDe(filtrerTrains(trains, reglages.filtres), lieu, reglages.rayonKm) : []).map((t): Proximite => ({
+    ...(reglages.trains ? autourDe(trainsF, lieu, reglages.rayonKm) : []).map((t): Proximite => ({
       id: idTrain(t.id), genre: "train", libelle: t.nom, distance: t.distance,
     })),
   ];

@@ -15,9 +15,14 @@ export const CLE_ECONOMIE = "vigie-economie";
 /** Seuil de batterie du mode automatique. */
 export const SEUIL_BATTERIE = 0.2;
 
-/** Délai entre deux rafraîchissements de la carte (ms). */
-export function intervalleCarte(economie: boolean): number {
-  return economie ? 15_000 : 5_000;
+/**
+ * Délai entre deux rafraîchissements de la carte (ms), selon l'activité :
+ * on touche la carte → 5 s ; rien depuis 1 min → 10 s ; depuis 5 min → 20 s.
+ * En mode économie, 3 fois plus espacé (15 s, 30 s, 60 s).
+ */
+export function intervalleCarte(economie: boolean, inactifMs = 0): number {
+  const base = inactifMs < 60_000 ? 5_000 : inactifMs < 5 * 60_000 ? 10_000 : 20_000;
+  return economie ? base * 3 : base;
 }
 
 /** Images par seconde maximum de la vue Espace quand on la fait tourner. */
