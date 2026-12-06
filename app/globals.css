@@ -94,3 +94,20 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .autour-distance { color: #6b7280; white-space: nowrap; }
 /* La fiche passe au-dessus du panneau quand les deux sont ouverts. */
 .fiche { z-index: 2; }
+
+/* Fiche d'une gare : départs et alertes. */
+.fiche-gare { max-height: 60vh; overflow-y: auto; }
+@media (min-width: 700px) { .fiche-gare { width: 380px; max-height: calc(100vh - 24px); } }
+.fiche-note { margin: 6px 0; font-size: 14px; color: #6b7280; }
+.gare-alertes { margin: 0 0 10px; padding: 0; list-style: none; }
+.gare-alertes li {
+  margin-bottom: 6px; padding: 8px 10px; border-radius: 8px; font-size: 13px;
+  background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412;
+}
+.gare-alertes strong { display: block; }
+.gare-departs { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gare-departs th { text-align: left; color: #6b7280; font-weight: 500; padding: 4px 4px 6px 0; }
+.gare-departs td { padding: 5px 4px 5px 0; border-top: 1px solid #f3f4f6; }
+.etat-ok { color: #15803d; }
+.etat-retard { color: #c2410c; font-weight: 600; }
+.etat-supprime { color: #b91c1c; font-weight: 600; }
