@@ -3,15 +3,17 @@
 // "use client" signifie que ce composant s'exécute dans le navigateur
 // (la carte a besoin de la fenêtre, de la géolocalisation, etc.).
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Map as CarteMapLibre, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
+import { autourDe, cercle, type Point } from "@/lib/distance.ts";
+import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
 import Filtres, { type Calques } from "./Filtres";
-import RechercheVol from "./RechercheVol";
+import Recherche, { type Resultat } from "./Recherche";
 
 /** Toutes les combien de millisecondes on recharge les données. */
 const INTERVALLE_MS = 5_000;
@@ -89,6 +91,11 @@ export default function Carte() {
   const [calques, setCalques] = useState<Calques>({ avions: true, bateaux: true });
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
+  // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
+  const [autourActif, setAutourActif] = useState(false);
+  const [rayonKm, setRayonKm] = useState(25);
+  const [maPosition, setMaPosition] = useState<Point | null>(null);
+  const [messageAutour, setMessageAutour] = useState<string | null>(null);
   // Copie des calques lisible depuis la boucle de rafraîchissement.
   const calquesRef = useRef(calques);
   calquesRef.current = calques;
@@ -123,7 +130,10 @@ export default function Carte() {
 
       // Se centrer sur l'utilisateur s'il l'accepte.
       navigator.geolocation?.getCurrentPosition(
-        (pos) => carte.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 9 }),
+        (pos) => {
+          carte.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 9 });
+          setMaPosition({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        },
         () => {}, // Refus : on reste sur la France.
         { timeout: 10_000 },
       );
@@ -150,7 +160,25 @@ export default function Carte() {
         });
         const peintureTexte = { "text-color": "#1f2937", "text-halo-color": "#ffffff", "text-halo-width": 1.5 };
 
-        // Calque bateaux en premier, pour que les avions passent au-dessus.
+        // Le cercle "autour de moi" et le point bleu de l'utilisateur, sous tout le reste.
+        carte.addSource("autour", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        carte.addLayer({
+          id: "autour-fond", type: "fill", source: "autour",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: { "fill-color": "#3b82f6", "fill-opacity": 0.08 },
+        });
+        carte.addLayer({
+          id: "autour-bord", type: "line", source: "autour",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: { "line-color": "#3b82f6", "line-width": 2, "line-dasharray": [2, 2] },
+        });
+        carte.addLayer({
+          id: "moi", type: "circle", source: "autour",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-radius": 7, "circle-color": "#3b82f6", "circle-stroke-color": "#fff", "circle-stroke-width": 2 },
+        });
+
+        // Calque bateaux ensuite, pour que les avions passent au-dessus.
         carte.addSource("bateaux", { type: "geojson", data: bateauxVersGeoJSON([]) });
         carte.addLayer({
           id: "bateaux",
@@ -247,9 +275,14 @@ export default function Carte() {
       if (actif) minuteur = setTimeout(boucle, INTERVALLE_MS);
     };
     boucle();
+    // Quand l'utilisateur a fini de déplacer la carte, on recharge tout de suite
+    // la nouvelle zone sans attendre le prochain tour.
+    const carte = carteRef.current;
+    carte?.on("moveend", rafraichir);
     return () => {
       actif = false;
       clearTimeout(minuteur);
+      carte?.off("moveend", rafraichir);
     };
   }, [carteChargee, rafraichir]);
 
@@ -288,12 +321,77 @@ export default function Carte() {
     rafraichir();
   }, [calques, carteChargee, rafraichir]);
 
-  // Quand la recherche trouve un avion : l'ajouter, le sélectionner et y aller.
-  const surAvionTrouve = useCallback((avion: Avion) => {
-    setCalques((c) => ({ ...c, avions: true }));
-    setAvions((liste) => [...liste.filter((a) => a.hex !== avion.hex), avion]);
-    setSelection({ genre: "avion", hex: avion.hex });
-    carteRef.current?.flyTo({ center: [avion.longitude, avion.latitude], zoom: 9 });
+  // 6. Mode "autour de moi" : dessiner le cercle et cadrer la carte dessus.
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    const source = carte.getSource("autour") as GeoJSONSource | undefined;
+    if (!autourActif || !maPosition) {
+      source?.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+    const disque = cercle(maPosition, rayonKm);
+    source?.setData({
+      type: "FeatureCollection",
+      features: [
+        disque,
+        { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [maPosition.longitude, maPosition.latitude] } },
+      ],
+    });
+    // Cadrer la carte sur le cercle : les données chargées couvrent alors tout le rayon.
+    const lons = disque.geometry.coordinates[0].map((c) => c[0]);
+    const lats = disque.geometry.coordinates[0].map((c) => c[1]);
+    carte.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
+      // Sur grand écran, on laisse la place au panneau à gauche.
+      padding: window.innerWidth >= 700 ? { top: 40, bottom: 40, right: 40, left: 360 } : 40,
+    });
+  }, [autourActif, maPosition, rayonKm, carteChargee]);
+
+  /** Active ou coupe le mode "autour de moi" (et demande la position si besoin). */
+  const basculerAutour = useCallback(() => {
+    if (autourActif) return setAutourActif(false);
+    setAutourActif(true);
+    setMessageAutour("Recherche de ta position…");
+    if (!navigator.geolocation) return setMessageAutour("Ton appareil ne donne pas sa position.");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setMaPosition({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        setMessageAutour(null);
+      },
+      () => setMessageAutour("Autorise la localisation dans ton navigateur pour utiliser ce mode."),
+      { timeout: 10_000, enableHighAccuracy: true },
+    );
+  }, [autourActif]);
+
+  /** Tout ce qui est dans le rayon, du plus proche au plus loin (calques visibles seulement). */
+  const proches = useMemo<Proche[]>(() => {
+    if (!autourActif || !maPosition) return [];
+    const liste: Proche[] = [
+      ...(calques.avions ? autourDe(avions, maPosition, rayonKm) : []).map(
+        (a) => ({ genre: "avion" as const, avion: a, distance: a.distance }),
+      ),
+      ...(calques.bateaux ? autourDe(bateaux, maPosition, rayonKm) : []).map(
+        (b) => ({ genre: "bateau" as const, bateau: b, distance: b.distance }),
+      ),
+    ];
+    return liste.sort((x, y) => x.distance - y.distance);
+  }, [autourActif, maPosition, rayonKm, avions, bateaux, calques]);
+
+  /** Sélectionner un avion ou un bateau trouvé (recherche ou liste) et le montrer. */
+  const montrer = useCallback((r: Resultat, zoomer: boolean) => {
+    const point = r.genre === "avion" ? r.avion : r.bateau;
+    if (r.genre === "avion") {
+      setCalques((c) => ({ ...c, avions: true }));
+      setAvions((liste) => [...liste.filter((a) => a.hex !== r.avion.hex), r.avion]);
+      setSelection({ genre: "avion", hex: r.avion.hex });
+    } else {
+      setCalques((c) => ({ ...c, bateaux: true }));
+      setBateaux((liste) => [...liste.filter((b) => b.mmsi !== r.bateau.mmsi), r.bateau]);
+      setSelection({ genre: "bateau", mmsi: r.bateau.mmsi });
+    }
+    const centre: [number, number] = [point.longitude, point.latitude];
+    if (zoomer) carteRef.current?.flyTo({ center: centre, zoom: 9 });
+    else carteRef.current?.easeTo({ center: centre });
   }, []);
 
   const avionChoisi = selection?.genre === "avion" ? avions.find((a) => a.hex === selection.hex) : undefined;
@@ -304,13 +402,28 @@ export default function Carte() {
     <div className="carte-page">
       <div ref={conteneur} className="carte" />
       <div className="barre-haut">
-        <RechercheVol surAvionTrouve={surAvionTrouve} />
-        <Filtres calques={calques} surChangement={setCalques} />
+        <Recherche surChoix={(r) => montrer(r, true)} />
+        <Filtres
+          calques={calques}
+          surChangement={setCalques}
+          autourActif={autourActif}
+          surAutour={basculerAutour}
+        />
       </div>
       {messages.length > 0 && (
         <div className="bandeau-erreur" role="alert">
           {messages.map((m) => <p key={m}>{m}</p>)}
         </div>
+      )}
+      {autourActif && (
+        <AutourDeMoi
+          rayonKm={rayonKm}
+          surRayon={setRayonKm}
+          proches={proches}
+          message={messageAutour}
+          surChoix={(p) => montrer(p, false)}
+          surFermer={() => setAutourActif(false)}
+        />
       )}
       {avionChoisi && <FicheAvion avion={avionChoisi} surFermer={() => setSelection(null)} />}
       {bateauChoisi && <FicheBateau bateau={bateauChoisi} surFermer={() => setSelection(null)} />}

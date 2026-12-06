@@ -46,6 +46,10 @@ test("le relais s'abonne, reçoit une position et la renvoie", async () => {
     assert.equal(bateaux.length, 1);
     assert.equal(bateaux[0].nom, "BELLE ILE");
 
+    // La recherche par nom trouve le bateau.
+    const recherche = await (await fetch(`http://localhost:${portRelais}/recherche?q=belle`)).json();
+    assert.equal(recherche.bateaux[0].mmsi, 227000001);
+
     // Une zone invalide est refusée proprement.
     const invalide = await fetch(`http://localhost:${portRelais}/bateaux?latMin=abc`);
     assert.equal(invalide.status, 400);

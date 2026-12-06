@@ -46,7 +46,9 @@ En production, Vercel ne garde pas de programme allumé en permanence : le relai
 | `components/Filtres.tsx` | Les boutons Avions et Bateaux |
 | `components/FicheAvion.tsx` | La fiche affichée au clic sur un avion |
 | `components/FicheBateau.tsx` | La fiche affichée au clic sur un bateau |
-| `components/RechercheVol.tsx` | La recherche par indicatif de vol |
+| `components/Recherche.tsx` | La recherche d'un vol (indicatif) ou d'un bateau (nom ou MMSI) |
+| `components/AutourDeMoi.tsx` | Le panneau « Autour de moi » : rayon et liste triée par distance |
+| `lib/distance.ts` | Les calculs de distance et le cercle du mode « Autour de moi » |
 
 ## Commandes utiles
 
