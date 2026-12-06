@@ -290,3 +290,11 @@ html.sombre .stats-chiffres span, html.sombre .stats-records dt { color: #9ca3af
   padding: 12px 14px; border: 0; border-radius: 12px; background: rgb(255 255 255 / 0.95); color: #111827; font: inherit; cursor: pointer;
 }
 .ciel-fiche span { font-size: 13px; color: #4b5563; }
+.boutons-vue { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; } .boutons-vue .filtre { box-shadow: none; }
+
+/* Webcams en direct dans les fiches aéroport, port et gare */
+.webcams h3 { font-size: 0.95rem; margin: 12px 0 6px; }
+.webcams-liste { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.webcam { flex: 0 0 160px; text-decoration: none; color: inherit; font-size: 0.75rem; }
+.webcam img { width: 160px; height: 90px; object-fit: cover; border-radius: 6px; display: block; background: #e2e8f0; }
+.webcam span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
