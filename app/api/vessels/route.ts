@@ -1,19 +1,37 @@
 // Route serveur, deux usages :
 //   /api/vessels?latMin=..&latMax=..&lonMin=..&lonMax=..  → les bateaux de la zone visible
 //   /api/vessels?q=BELLE                                  → chercher par nom ou MMSI
-// Les données
-// viennent du serveur relais AIS (dossier "relais"), dont l'adresse
-// est dans la variable RELAIS_URL.
+//
+// Les données viennent d'Open Waters, lu sans jeton (voir lib/openwaters.ts).
+// Le navigateur passe par ici : on garde les réponses 5 secondes en cache
+// pour rester sous la limite de 120 demandes par minute.
 
 import { NextResponse } from "next/server";
 import { bateauxDansZone, chercherBateaux, lireZone } from "@/lib/bateaux.ts";
 import { bateauxExemple } from "@/lib/exemple-bateaux.ts";
+import { convertirOpenWaters, limiterZone } from "@/lib/openwaters.ts";
 
 export const dynamic = "force-dynamic";
 
-const RELAIS = process.env.RELAIS_URL;
+const API = process.env.AIS_API_URL ?? "https://ais.openwaters.io";
 const MODE_DEMO = process.env.AIS_DEMO === "1";
+const DUREE_CACHE_MS = 5_000;
 const DELAI_MAX_MS = 8_000;
+
+// Petit cache en mémoire : adresse Open Waters → réponse et date.
+const cache = new Map<string, { date: number; donnees: unknown }>();
+
+async function appelerOpenWaters(chemin: string) {
+  const enCache = cache.get(chemin);
+  if (enCache && Date.now() - enCache.date < DUREE_CACHE_MS) return enCache.donnees as { features?: [] };
+
+  const reponse = await fetch(`${API}${chemin}`, { signal: AbortSignal.timeout(DELAI_MAX_MS), cache: "no-store" });
+  if (!reponse.ok) throw new Error(`Open Waters a répondu ${reponse.status}`);
+  const donnees = await reponse.json();
+  cache.set(chemin, { date: Date.now(), donnees });
+  if (cache.size > 500) cache.clear();
+  return donnees;
+}
 
 function erreur(message: string, statut: number) {
   return NextResponse.json({ erreur: message }, { status: statut });
@@ -21,11 +39,11 @@ function erreur(message: string, statut: number) {
 
 export async function GET(requete: Request) {
   const params = new URL(requete.url).searchParams;
-  const recherche = params.get("q");
+  const recherche = params.get("q")?.trim() ?? null;
   const zone = lireZone(params);
 
   if (recherche !== null) {
-    if (recherche.trim().length < 2 || recherche.length > 40) {
+    if (recherche.length < 2 || recherche.length > 40) {
       return erreur("Tape au moins 2 caractères du nom, ou le numéro MMSI.", 400);
     }
   } else if (!zone) {
@@ -38,29 +56,28 @@ export async function GET(requete: Request) {
       : bateauxDansZone(bateauxExemple(), zone!, Infinity);
     return NextResponse.json({ bateaux: liste });
   }
-  if (!RELAIS) {
-    return erreur("Les bateaux ne sont pas encore configurés (RELAIS_URL manquant).", 503);
-  }
 
-  let adresse: string;
+  let chemin: string;
   if (recherche !== null) {
-    adresse = `${RELAIS}/recherche?q=${encodeURIComponent(recherche.trim())}`;
+    // 9 chiffres = un MMSI ; sinon une recherche par nom.
+    chemin = /^\d{9}$/.test(recherche)
+      ? `/v1/vessels?mmsi=${recherche}`
+      : `/v1/vessels?q=${encodeURIComponent(recherche)}`;
   } else {
-    // On arrondit la zone (environ 1 km) : des zones presque identiques
-    // donnent la même adresse, ce qui aide les caches.
-    const arrondi = (n: number) => n.toFixed(2);
-    adresse =
-      `${RELAIS}/bateaux?latMin=${arrondi(zone!.latMin)}&latMax=${arrondi(zone!.latMax)}` +
-      `&lonMin=${arrondi(zone!.lonMin)}&lonMax=${arrondi(zone!.lonMax)}`;
+    // Sans jeton, une demande couvre au plus 100 degrés carrés : si la carte
+    // montre une zone plus grande, on demande le centre de la carte.
+    const z = limiterZone(zone!);
+    // On arrondit (environ 1 km) pour que des zones presque identiques
+    // partagent la même réponse en cache.
+    const a = (n: number) => n.toFixed(2);
+    chemin = `/v1/vessels?bbox=${a(z.latMin)},${a(z.lonMin)},${a(z.latMax)},${a(z.lonMax)}`;
   }
 
   try {
-    const reponse = await fetch(adresse, { signal: AbortSignal.timeout(DELAI_MAX_MS), cache: "no-store" });
-    if (!reponse.ok) throw new Error(`Le relais a répondu ${reponse.status}`);
-    const donnees = await reponse.json();
-    return NextResponse.json({ bateaux: donnees.bateaux ?? [] });
+    const donnees = await appelerOpenWaters(chemin);
+    return NextResponse.json({ bateaux: convertirOpenWaters(donnees) });
   } catch (e) {
-    console.error("Erreur du relais AIS :", e);
+    console.error("Erreur Open Waters :", e);
     return erreur("Les données des bateaux sont momentanément indisponibles.", 502);
   }
 }

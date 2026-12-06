@@ -1,11 +1,7 @@
-// Ce fichier décrit ce qu'est un "bateau" dans Vigie, et transforme les
-// messages AIS bruts (format d'Open Waters, compatible AISStream) en données simples.
+// Ce fichier décrit ce qu'est un "bateau" dans Vigie, avec quelques outils
+// communs : type de navire en clair, zone de la carte, recherche par nom.
 //
 // L'AIS est le système radio par lequel les navires annoncent leur position.
-// Le flux envoie deux grandes familles de messages :
-//  - les rapports de position (où est le navire, à quelle vitesse, vers où) ;
-//  - les données statiques (nom, type, destination), envoyées moins souvent.
-// On fusionne les deux pour obtenir une fiche complète.
 
 /** Un bateau tel qu'on l'utilise dans l'application. */
 export type Bateau = {
@@ -25,31 +21,6 @@ export type Bateau = {
   vuLe: number;
 };
 
-/** Forme (simplifiée) d'un message AIS reçu du flux. */
-export type MessageAIS = {
-  MessageType?: string;
-  MetaData?: { MMSI?: number; ShipName?: string; latitude?: number; longitude?: number };
-  Message?: {
-    PositionReport?: RapportPosition;
-    StandardClassBPositionReport?: RapportPosition;
-    ShipStaticData?: { Name?: string; Destination?: string; Type?: number };
-  };
-};
-
-type RapportPosition = {
-  Latitude?: number;
-  Longitude?: number;
-  Sog?: number;
-  Cog?: number;
-  TrueHeading?: number;
-};
-
-/** Nettoie un texte AIS : enlève les espaces et les "@" de remplissage. */
-function nettoyer(texte: string | undefined): string | null {
-  const propre = (texte ?? "").replace(/@+/g, "").trim();
-  return propre || null;
-}
-
 /** Traduit le code de type AIS (un nombre de 0 à 99) en mot compréhensible. */
 export function typeDeNavire(code: number | undefined): string | null {
   if (code === undefined || code === 0) return null;
@@ -66,65 +37,6 @@ export function typeDeNavire(code: number | undefined): string | null {
   if (code >= 70 && code <= 79) return "Cargo";
   if (code >= 80 && code <= 89) return "Pétrolier";
   return "Autre";
-}
-
-/** Une coordonnée AIS valide (91 et 181 veulent dire "inconnue"). */
-function positionValide(lat: number | undefined, lon: number | undefined): boolean {
-  return (
-    typeof lat === "number" && typeof lon === "number" &&
-    Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0)
-  );
-}
-
-/**
- * Applique un message AIS à la liste des bateaux connus (rangés par MMSI).
- * Renvoie true si le message a été utilisé.
- */
-export function appliquerMessage(
-  bateaux: Map<number, Bateau>,
-  message: MessageAIS,
-  maintenant = Date.now(),
-): boolean {
-  const mmsi = message.MetaData?.MMSI;
-  if (typeof mmsi !== "number") return false;
-  const connu = bateaux.get(mmsi);
-  const contenu = message.Message ?? {};
-
-  // Rapport de position (classe A pour les grands navires, classe B pour les petits).
-  const position = contenu.PositionReport ?? contenu.StandardClassBPositionReport;
-  if (position) {
-    if (!positionValide(position.Latitude, position.Longitude)) return false;
-    // 511 = cap vrai inconnu ; 360 = route inconnue.
-    const cap =
-      position.TrueHeading !== undefined && position.TrueHeading < 360
-        ? position.TrueHeading
-        : position.Cog !== undefined && position.Cog < 360
-          ? position.Cog
-          : null;
-    bateaux.set(mmsi, {
-      mmsi,
-      nom: connu?.nom ?? nettoyer(message.MetaData?.ShipName),
-      destination: connu?.destination ?? null,
-      type: connu?.type ?? null,
-      latitude: position.Latitude!,
-      longitude: position.Longitude!,
-      // 102,3 nœuds = vitesse inconnue.
-      vitesse: position.Sog !== undefined && position.Sog < 102.3 ? position.Sog : null,
-      cap,
-      vuLe: maintenant,
-    });
-    return true;
-  }
-
-  // Données statiques : on complète la fiche d'un bateau déjà positionné.
-  const statique = contenu.ShipStaticData;
-  if (statique && connu) {
-    connu.nom = nettoyer(statique.Name) ?? connu.nom;
-    connu.destination = nettoyer(statique.Destination) ?? connu.destination;
-    connu.type = typeDeNavire(statique.Type) ?? connu.type;
-    return true;
-  }
-  return false;
 }
 
 /** Une zone rectangulaire de la carte. */
