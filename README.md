@@ -19,16 +19,16 @@ Pour des bateaux d'exemple sans relais, mets `AIS_DEMO=1`.
 
 ## Les bateaux : le serveur relais
 
-Les bateaux viennent d'[AISStream](https://aisstream.io). AISStream envoie les positions en continu et refuse les connexions directes depuis un navigateur. Un petit serveur, le **relais** (dossier `relais/`), garde donc une connexion ouverte et retient la dernière position de chaque bateau.
+Les bateaux viennent d'[Open Waters AIS](https://openwaters.io/ais/). Le flux envoie les positions en continu et la clé ne doit pas être visible dans le navigateur. Un petit serveur, le **relais** (dossier `relais/`), garde donc une connexion ouverte et retient la dernière position de chaque bateau.
 
-1. Crée une clé gratuite sur https://aisstream.io (connexion avec GitHub).
+1. Crée une clé personnelle gratuite sur https://openwaters.io/ais/token/.
 2. Lance le relais dans un deuxième terminal :
    ```bash
-   AISSTREAM_API_KEY=ta_cle npm run relais
+   AIS_API_KEY=ta_cle npm run relais
    ```
 3. Dans `.env.local`, mets `RELAIS_URL=http://localhost:4000` et `AIS_DEMO=0`.
 
-Par défaut, le relais suit l'Europe et la Méditerranée. Pour une autre zone, règle `AIS_ZONE` (format AISStream, par exemple `[[[30,-30],[72,45]]]`). L'adresse http://localhost:4000/sante montre s'il est connecté.
+Par défaut, le relais suit la France, la Manche et le nord de la Méditerranée. Pour une autre zone, règle `AIS_ZONE` (par exemple `[[[41,-6],[52,10]]]`, soit latitude 41 à 52 et longitude -6 à 10). La clé gratuite accepte au maximum 400 degrés carrés. L'adresse http://localhost:4000/sante montre s'il est connecté.
 
 En production, Vercel ne garde pas de programme allumé en permanence : le relais doit tourner sur un hébergeur qui le permet (un petit serveur ou un service comme Render ou Railway).
 
@@ -41,7 +41,7 @@ En production, Vercel ne garde pas de programme allumé en permanence : le relai
 | `lib/avions.ts` | Le type `Avion` et la conversion des données d'adsb.lol |
 | `app/api/vessels/route.ts` | La route serveur qui demande les bateaux au relais |
 | `lib/bateaux.ts` | Le type `Bateau` et la lecture des messages AIS |
-| `relais/serveur.ts` | Le serveur relais AISStream |
+| `relais/serveur.ts` | Le serveur relais AIS (Open Waters) |
 | `components/Carte.tsx` | La carte, ses deux calques et l'actualisation toutes les 5 secondes |
 | `components/Filtres.tsx` | Les boutons Avions et Bateaux |
 | `components/FicheAvion.tsx` | La fiche affichée au clic sur un avion |
@@ -59,5 +59,5 @@ En production, Vercel ne garde pas de programme allumé en permanence : le relai
 ## Sources et licences
 
 - Avions : [adsb.lol](https://adsb.lol), licence ODbL 1.0. L'attribution doit rester visible dans l'app.
-- Bateaux : [AISStream](https://aisstream.io), service gratuit en bêta. Ses conditions d'usage commercial restent à confirmer.
+- Bateaux : [Open Waters AIS](https://openwaters.io/ais/). Gratuit pour un usage personnel ; une app payante demande un abonnement (voir les [tarifs](https://openwaters.io/ais/pricing/)) ou un récepteur AIS qui contribue au réseau. Les licences des sources d'origine s'appliquent aussi.
 - Fond de carte : [OpenFreeMap](https://openfreemap.org) et © les contributeurs OpenStreetMap.

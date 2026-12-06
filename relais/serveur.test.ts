@@ -1,4 +1,4 @@
-// Test du relais de bout en bout, avec un faux AISStream local.
+// Test du relais de bout en bout, avec un faux flux AIS local (même format qu'Open Waters).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { WebSocketServer } from "ws";
 
 test("le relais s'abonne, reçoit une position et la renvoie", async () => {
-  // 1. Un faux AISStream qui vérifie l'abonnement puis envoie un bateau.
+  // 1. Un faux flux qui vérifie l'abonnement, le confirme, puis envoie un bateau.
   const faux = new WebSocketServer({ port: 0 });
   await once(faux, "listening");
   const portFaux = (faux.address() as { port: number }).port;
@@ -14,6 +14,7 @@ test("le relais s'abonne, reçoit une position et la renvoie", async () => {
   faux.on("connection", (socket) => {
     socket.on("message", (donnees) => {
       abonnement = JSON.parse(String(donnees));
+      socket.send(JSON.stringify({ Message: { CompressionEnabled: true }, MessageType: "SubscriptionConfirmation" }));
       socket.send(JSON.stringify({
         MessageType: "PositionReport",
         MetaData: { MMSI: 227000001, ShipName: "BELLE ILE" },
@@ -22,10 +23,10 @@ test("le relais s'abonne, reçoit une position et la renvoie", async () => {
     });
   });
 
-  // 2. Lancer le vrai relais, branché sur le faux AISStream.
+  // 2. Lancer le vrai relais, branché sur le faux flux.
   const portRelais = 4000 + Math.floor(Math.random() * 1000);
   const relais = spawn(process.execPath, ["--experimental-strip-types", "relais/serveur.ts"], {
-    env: { ...process.env, AISSTREAM_API_KEY: "cle-test", AISSTREAM_URL: `ws://localhost:${portFaux}`, PORT: String(portRelais) },
+    env: { ...process.env, AIS_API_KEY: "cle-test", AIS_STREAM_URL: `ws://localhost:${portFaux}`, PORT: String(portRelais) },
     stdio: "ignore",
   });
 
@@ -45,6 +46,11 @@ test("le relais s'abonne, reçoit une position et la renvoie", async () => {
     assert.ok(Array.isArray(abonnement.BoundingBoxes));
     assert.equal(bateaux.length, 1);
     assert.equal(bateaux[0].nom, "BELLE ILE");
+
+    // Le relais se dit connecté après la confirmation d'abonnement.
+    const sante = await (await fetch(`http://localhost:${portRelais}/sante`)).json();
+    assert.equal(sante.connecte, true);
+    assert.equal(sante.bateaux, 1);
 
     // La recherche par nom trouve le bateau.
     const recherche = await (await fetch(`http://localhost:${portRelais}/recherche?q=belle`)).json();

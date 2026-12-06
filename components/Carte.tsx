@@ -123,7 +123,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: false,
-          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Bateaux : AISStream"],
+          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Bateaux : Open Waters AIS"],
         }),
       );
       carte.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");

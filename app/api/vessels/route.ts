@@ -2,7 +2,7 @@
 //   /api/vessels?latMin=..&latMax=..&lonMin=..&lonMax=..  → les bateaux de la zone visible
 //   /api/vessels?q=BELLE                                  → chercher par nom ou MMSI
 // Les données
-// viennent du serveur relais AISStream (dossier "relais"), dont l'adresse
+// viennent du serveur relais AIS (dossier "relais"), dont l'adresse
 // est dans la variable RELAIS_URL.
 
 import { NextResponse } from "next/server";
