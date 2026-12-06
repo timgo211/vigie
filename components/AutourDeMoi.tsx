@@ -20,12 +20,23 @@ type Props = {
   message: string | null;
   surChoix: (proche: Proche) => void;
   surFermer: () => void;
+  /** Alertes activées ? */
+  alertes: boolean;
+  surAlertes: () => void;
+  /** N'alerter que pour les favoris ? */
+  favorisSeulement: boolean;
+  surFavorisSeulement: (oui: boolean) => void;
+  /** Phrase sous le bouton (ex. notifications refusées). */
+  noteAlertes: string | null;
 };
 
 /** On n'affiche pas plus de lignes que ça, pour garder la liste lisible. */
 const LIGNES_MAX = 30;
 
-export default function AutourDeMoi({ rayonKm, surRayon, proches, message, surChoix, surFermer }: Props) {
+export default function AutourDeMoi({
+  rayonKm, surRayon, proches, message, surChoix, surFermer,
+  alertes, surAlertes, favorisSeulement, surFavorisSeulement, noteAlertes,
+}: Props) {
   return (
     <section className="autour" aria-label="Autour de moi">
       <div className="autour-entete">
@@ -45,6 +56,28 @@ export default function AutourDeMoi({ rayonKm, surRayon, proches, message, surCh
           </button>
         ))}
       </div>
+
+      <div className="autour-alertes">
+        <button
+          type="button"
+          className={`filtre ${alertes ? "actif" : ""}`}
+          aria-pressed={alertes}
+          onClick={surAlertes}
+        >
+          🔔 {alertes ? "Alertes activées" : "M'alerter"}
+        </button>
+        {alertes && (
+          <label>
+            <input
+              type="checkbox"
+              checked={favorisSeulement}
+              onChange={(e) => surFavorisSeulement(e.target.checked)}
+            />
+            Favoris seulement
+          </label>
+        )}
+      </div>
+      {noteAlertes && <p className="autour-note">{noteAlertes}</p>}
 
       {message ? (
         <p className="autour-message">{message}</p>

@@ -111,3 +111,31 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .etat-ok { color: #15803d; }
 .etat-retard { color: #c2410c; font-weight: 600; }
 .etat-supprime { color: #b91c1c; font-weight: 600; }
+
+/* Étoile "favori" dans les fiches, à gauche de la croix. */
+.fiche-etoile {
+  position: absolute; top: 4px; right: 40px;
+  width: 36px; height: 36px; border: none; background: none;
+  font-size: 22px; line-height: 1; cursor: pointer; color: #9ca3af;
+}
+.fiche-etoile.actif { color: #f59e0b; }
+.fiche h2 { padding-right: 80px; }
+
+/* Alertes dans le panneau "Autour de moi". */
+.autour-alertes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.autour-alertes .filtre { padding: 5px 10px; font-size: 13px; box-shadow: none; }
+.autour-alertes label { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.autour-note { margin: 6px 0 0; font-size: 12px; color: #6b7280; }
+
+/* Bandeau d'alerte qui apparaît en haut quelques secondes. */
+.toasts {
+  position: absolute; left: 50%; transform: translateX(-50%); top: 110px; z-index: 5;
+  display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px);
+}
+.toast {
+  background: #1f2937; color: #fff; border-radius: 12px; padding: 10px 14px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); cursor: pointer; text-align: left; border: none; font: inherit;
+}
+.toast.favori { background: #92400e; }
+.toast strong { display: block; font-size: 15px; }
+.toast span { font-size: 13px; opacity: 0.9; }

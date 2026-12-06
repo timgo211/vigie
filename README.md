@@ -25,6 +25,14 @@ Les bateaux viennent d'[Open Waters AIS](https://openwaters.io/ais/), lu **sans 
 
 Le bouton **Trains** affiche les gares (à partir d'un zoom de ville). Un clic sur une gare montre les départs de l'heure qui vient, avec les retards, les suppressions et les alertes. Les données viennent des flux ouverts de la SNCF, sans clé : la liste des gares (GTFS) et le temps réel (GTFS-RT, mis à jour toutes les 2 minutes). La SNCF garantit le temps réel pour les TGV et Intercités ; les TER sont souvent présents mais pas toujours. Il n'y a pas de position GPS des trains.
 
+## Les alertes « autour de moi »
+
+Dans le panneau **Autour de moi**, le bouton **🔔 M'alerter** prévient quand un avion ou un bateau entre dans ton rayon : un bandeau dans l'appli, une vibration et une notification du téléphone (si tu l'autorises). Ce qui est déjà dans le rayon quand tu allumes les alertes ne déclenche rien, et chaque avion ou bateau ne prévient qu'une fois par visite.
+
+L'étoile ☆ dans la fiche d'un avion ou d'un bateau en fait un **favori** : il a son alerte à lui, et la case « Favoris seulement » coupe les autres. Favoris et réglages restent sur ton appareil (rien n'est envoyé sur internet).
+
+Limite : les alertes marchent tant que Vigie est ouvert (onglet visible). Pour être prévenu appli fermée, il faudra un serveur qui envoie des notifications « push », pas encore fait.
+
 ## Les fichiers importants
 
 | Fichier | Rôle |
@@ -46,6 +54,10 @@ Le bouton **Trains** affiche les gares (à partir d'un zoom de ville). Un clic s
 | `components/Recherche.tsx` | La recherche d'un vol (indicatif) ou d'un bateau (nom ou MMSI) |
 | `components/AutourDeMoi.tsx` | Le panneau « Autour de moi » : rayon et liste triée par distance |
 | `lib/distance.ts` | Les calculs de distance et le cercle du mode « Autour de moi » |
+| `lib/alertes.ts` | Repérer ce qui entre dans le rayon et rédiger les alertes |
+| `lib/notifications.ts` | Demander la permission et afficher les notifications |
+| `public/sw.js` | Le petit service worker qui affiche les notifications sur téléphone |
+| `lib/memoire-appareil.ts` | Retenir favoris et réglages sur l'appareil |
 
 ## Commandes utiles
 
