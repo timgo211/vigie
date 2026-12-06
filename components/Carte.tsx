@@ -42,7 +42,7 @@ import FicheAeroport from "./FicheAeroport";
 import FichePort from "./FichePort";
 import { convertirAeroports, convertirPorts, type Aeroport, type Port } from "@/lib/lieux.ts";
 import HistoriqueAlertes from "./Historique";
-import { filtrerAvions, filtrerBateaux, filtrerTrains, filtresActifs, lireFiltres, SANS_FILTRE, valeursDistinctes, type FiltresDetail } from "@/lib/filtres.ts";
+import { filtrerAvions, filtrerBateaux, filtrerTrains, codeCompagnie, compterValeurs, filtresActifs, lireFiltres, SANS_FILTRE, type FiltresDetail } from "@/lib/filtres.ts";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
 import FicheGare from "./FicheGare";
@@ -1832,13 +1832,16 @@ export default function Carte() {
   // Au démarrage, si le serveur met plus de 3 s à répondre, c'est qu'il se réveille : on le dit.
   const [reveil, setReveil] = useState(false);
   useEffect(() => {
-    const lireEtat = () => fetch("/api/etat").then((r) => r.json())
+    const lireEtat = () => fetch("/api/etat", { cache: "no-store" }).then((r) => r.json())
       .then((d: { sources?: { etat: string }[] }) => setPannes((d.sources ?? []).filter((x) => x.etat === "panne").length))
       .catch(() => {});
     const lent = setTimeout(() => setReveil(true), 3000);
     lireEtat().finally(() => { clearTimeout(lent); setReveil(false); });
     const minuteur = setInterval(() => { if (pageVisible()) lireEtat(); }, 120_000);
-    return () => { clearTimeout(lent); clearInterval(minuteur); };
+    // De retour dans l'appli : le voyant est relu tout de suite (sinon il pouvait rester sur un vieil état).
+    const auRetour = () => { if (pageVisible()) lireEtat(); };
+    document.addEventListener("visibilitychange", auRetour);
+    return () => { clearTimeout(lent); clearInterval(minuteur); document.removeEventListener("visibilitychange", auRetour); };
   }, []);
 
   // Passages de l'ISS, appli ouverte (sans veille : sinon le serveur prévient déjà).
@@ -2061,8 +2064,10 @@ export default function Carte() {
         <FiltresPlus
           filtres={filtres}
           surChangement={changerFiltres}
-          typesBateaux={valeursDistinctes(bateaux.map((b) => b.type))}
-          typesTrains={valeursDistinctes(trains.map((t) => t.genre))}
+          compagnies={compterValeurs(avions.map((x) => codeCompagnie(x.indicatif)))}
+          typesAvions={compterValeurs(avions.map((x) => x.type))}
+          typesBateaux={compterValeurs(bateaux.map((b) => b.type))}
+          typesTrains={compterValeurs(trains.map((t) => t.genre))}
           surFermer={() => setFiltresOuvert(false)}
         />
       )}
@@ -2082,6 +2087,7 @@ export default function Carte() {
           economie={economie.reglage}
           economieActive={economie.active}
           surEconomie={economie.changer}
+          surSources={(l) => setPannes(l.filter((x) => x.etat === "panne").length)}
           surFermer={() => setParametresOuvert(false)}
         />
       )}

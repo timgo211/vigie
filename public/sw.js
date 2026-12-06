@@ -14,7 +14,7 @@
 // elles doivent toujours être fraîches.
 
 // Changer ce nom quand on modifie la page hors ligne, pour la recharger.
-const CACHE = "vigie-v4";
+const CACHE = "vigie-v5";
 // Page d'accueil et fichiers de l'appli (gardés entre deux versions du cache hors ligne).
 const CACHE_APPLI = "vigie-appli-v1";
 /** Au-delà, la page gardée est trop vieille : on attend le réseau. */
@@ -40,8 +40,11 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-// Ouverture de la page d'accueil : la version gardée tout de suite (si elle a moins
-// de 7 jours), et la nouvelle est téléchargée en même temps pour la prochaine fois.
+// Ouverture de la page d'accueil : on demande d'abord la DERNIÈRE version au
+// serveur. S'il ne répond pas en 4 s (il se réveille, ou pas de réseau), on
+// affiche la version gardée, et la nouvelle arrivera pour la prochaine fois.
+// (Avant, la version gardée passait toujours en premier : après une mise à
+// jour, l'ancienne appli restait affichée.)
 async function pageAccueil(requete) {
   const cache = await caches.open(CACHE_APPLI);
   const reseau = fetch(requete).then(async (reponse) => {
@@ -53,11 +56,12 @@ async function pageAccueil(requete) {
   });
   const gardee = await cache.match("/");
   const age = gardee ? Date.now() - Number(gardee.headers.get("x-vigie-garde") || 0) : Infinity;
-  if (gardee && age < AGE_MAX_PAGE_MS) {
-    reseau.catch(() => {}); // mise à jour en arrière-plan
-    return gardee;
-  }
-  return reseau.catch(async () => gardee || (await caches.match("/hors-ligne.html")));
+  if (!gardee || age > AGE_MAX_PAGE_MS) return reseau.catch(async () => gardee || (await caches.match("/hors-ligne.html")));
+  const delai = new Promise((ok) => setTimeout(() => ok(null), 4000));
+  const premiere = await Promise.race([reseau.then((r) => (r.ok ? r : null)).catch(() => null), delai]);
+  if (premiere) return premiere;
+  reseau.catch(() => {}); // mise à jour en arrière-plan
+  return gardee;
 }
 
 // Fichiers de l'appli : leur nom change à chaque version, on peut les garder pour toujours.
