@@ -19,6 +19,9 @@ type Props = {
   surFavori: () => void;
   /** Fiche réduite en petit bandeau (pendant qu'on bouge la carte) ? */
   replie: boolean;
+  /** Vue 3D (relief, altitude réelle) en cours ? */
+  vue3d?: boolean;
+  surVue3d?: () => void;
   surReduire: () => void;
   surDeplier: () => void;
 };
@@ -54,7 +57,7 @@ function tendance(vitesseVerticale: number | null): string {
   return "→ en palier";
 }
 
-export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
+export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue3d, surVue3d }: Props) {
   const p = avion.plus;
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
   const infosBrutes = vol?.infos ?? null;
@@ -172,6 +175,11 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
       )}
       {(infos?.arrivee || infos?.depart) && (
         <p className="fiche-note fiche-petit">Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
+      )}
+      {surVue3d && (
+        <button type="button" className={`filtre bouton-3d ${vue3d ? "actif" : ""}`} onClick={surVue3d}>
+          {vue3d ? "Quitter la vue 3D" : "🏔 Vue 3D (relief)"}
+        </button>
       )}
     </aside>
   );
