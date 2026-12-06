@@ -2,7 +2,7 @@
 // déjà vu ; on répond par les alertes à afficher (ce qui vient d'entrer dans
 // le rayon). Rien n'est enregistré sur le serveur.
 import { NextResponse } from "next/server";
-import { avionsAutour, bateauxAutour } from "@/lib/sources-veille.ts";
+import { avionsAutour, bateauxAutour, trainsAutour } from "@/lib/sources-veille.ts";
 import { lireReglages, lireVus, prochesDuLieu, tourDeVeille } from "@/lib/veille.ts";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +11,12 @@ export async function POST(requete: Request) {
   const corps = await requete.json().catch(() => null);
   const reglages = lireReglages(corps?.reglages);
   if (!reglages) return NextResponse.json({ erreur: "Demande invalide." }, { status: 400 });
-  // Si une source ne répond pas, on fait avec l'autre.
-  const [avions, bateaux] = await Promise.all([
+  // Si une source ne répond pas, on fait avec les autres.
+  const [avions, bateaux, trains] = await Promise.all([
     reglages.avions ? avionsAutour(reglages).catch(() => []) : [],
     reglages.bateaux ? bateauxAutour(reglages).catch(() => []) : [],
+    reglages.trains ? trainsAutour(reglages).catch(() => []) : [],
   ]);
-  const resultat = tourDeVeille(reglages, prochesDuLieu(reglages, avions, bateaux), lireVus(corps?.vus), Date.now());
+  const resultat = tourDeVeille(reglages, prochesDuLieu(reglages, avions, bateaux, trains), lireVus(corps?.vus), Date.now());
   return NextResponse.json(resultat);
 }

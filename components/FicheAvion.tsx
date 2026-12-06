@@ -1,7 +1,7 @@
 // La fiche d'un avion, affichée quand on clique dessus.
 // Elle montre d'abord les infos en direct (adsb.lol), puis, quand elles
 // arrivent, les détails du vol (compagnie, départ, arrivée, photo…).
-import type { Avion } from "@/lib/avions.ts";
+import { categorieEnClair, paysImmatriculation, type Avion } from "@/lib/avions.ts";
 import { distanceKm } from "@/lib/distance.ts";
 import { minutesRestantes, routeCoherente, type Aeroport } from "@/lib/vol.ts";
 import type { DetailsVol } from "./Carte";
@@ -55,6 +55,7 @@ function tendance(vitesseVerticale: number | null): string {
 }
 
 export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
+  const p = avion.plus;
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
   const infosBrutes = vol?.infos ?? null;
   // La base d'indicatifs se trompe parfois de route : si elle ne colle pas
@@ -135,9 +136,25 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
         <dt>Tendance</dt><dd>{avion.altitude === "sol" ? "—" : tendance(avion.vitesseVerticale)}</dd>
         <dt>Vitesse</dt><dd>{ou(avion.vitesse, " nœuds")}{avion.vitesse ? ` (${ou(avion.vitesse * 1.852, " km/h")})` : ""}</dd>
         <dt>Cap</dt><dd>{ou(avion.cap, "°")}</dd>
-        <dt>Appareil</dt><dd>{infos?.modele ?? ou(avion.type)}</dd>
+        {p?.altitudeGps !== undefined && (<><dt>Altitude GPS</dt><dd>{ou(p.altitudeGps, " ft")}</dd></>)}
+        {p?.altitudeVisee !== undefined && (<><dt>Altitude visée</dt><dd>{ou(p.altitudeVisee, " ft")}</dd></>)}
+        {(p?.vitesseAir !== undefined || p?.mach !== undefined) && (
+          <><dt>Vitesse air</dt><dd>{[p?.vitesseAir !== undefined ? ou(p.vitesseAir, " nœuds") : null, p?.mach !== undefined ? `Mach ${p.mach.toFixed(2)}` : null].filter(Boolean).join(" · ")}</dd></>
+        )}
+        {p?.ventVitesse !== undefined && (<><dt>Vent en altitude</dt><dd>{ou(p.ventVitesse, " nœuds")} du {ou(p.ventDirection, "°")}</dd></>)}
+        {p?.temperature !== undefined && (<><dt>Température ext.</dt><dd>{ou(p.temperature, " °C")}</dd></>)}
+        <dt>Appareil</dt><dd>{infos?.modele ?? p?.description ?? ou(avion.type)}</dd>
+        {categorieEnClair(p?.categorie) && (<><dt>Catégorie</dt><dd>{categorieEnClair(p?.categorie)}</dd></>)}
+        {p?.annee && (<><dt>Construit en</dt><dd>{p.annee} ({new Date().getFullYear() - p.annee} ans)</dd></>)}
         <dt>Immatriculation</dt><dd>{ou(avion.immatriculation)}</dd>
-        {infos?.proprietaire && (<><dt>Propriétaire</dt><dd>{infos.proprietaire}</dd></>)}
+        {paysImmatriculation(avion.immatriculation) && (<><dt>Pays</dt><dd>{paysImmatriculation(avion.immatriculation)}</dd></>)}
+        {(infos?.proprietaire || p?.exploitant) && (
+          <><dt>Propriétaire</dt><dd>{infos?.proprietaire ?? p?.exploitant}{infos?.paysProprietaire ? ` (${infos.paysProprietaire})` : ""}</dd></>
+        )}
+        {p?.militaire && (<><dt>Statut</dt><dd>🎖️ Militaire</dd></>)}
+        {p?.urgence && (<><dt>Urgence</dt><dd className="etat-supprime">⚠️ {p.urgence}</dd></>)}
+        <dt>Code OACI</dt><dd>{avion.hex.toUpperCase()}</dd>
+        {p?.vuIlYa !== undefined && (<><dt>Dernier signal</dt><dd>il y a {Math.round(p.vuIlYa)} s</dd></>)}
         <dt>Transpondeur</dt><dd>{avion.squawk === "7700" ? "7700 (urgence)" : ou(avion.squawk)}</dd>
       </dl>
       {routeDouteuse && infosBrutes && (

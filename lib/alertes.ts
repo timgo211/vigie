@@ -7,14 +7,31 @@
 
 /** Un élément dans le rayon, réduit à ce dont l'alerte a besoin. */
 export type Proximite = {
-  /** Identifiant unique : "a-<hex>" pour un avion, "b-<mmsi>" pour un bateau. */
+  /** Identifiant unique : "a-<hex>" (avion), "b-<mmsi>" (bateau), "t-<code>" (train). */
   id: string;
-  genre: "avion" | "bateau";
-  /** Nom affiché : indicatif du vol ou nom du bateau. */
+  genre: "avion" | "bateau" | "train";
+  /** Nom affiché : indicatif du vol, nom du bateau ou du train. */
   libelle: string;
   /** Distance en kilomètres. */
   distance: number;
 };
+
+/** Le mot affiché dans une alerte pour chaque genre. */
+const MOTS = { avion: "Avion", bateau: "Bateau", train: "Train" } as const;
+
+/**
+ * Identifiant court d'un train pour les alertes : "t-" + une empreinte de son
+ * identifiant Transitous (trop long et plein de caractères spéciaux).
+ */
+export function idTrain(idTransitous: string): string {
+  // Empreinte FNV-1a sur 32 bits, écrite en base 36 (7 caractères au plus).
+  let h = 0x811c9dc5;
+  for (let i = 0; i < idTransitous.length; i++) {
+    h ^= idTransitous.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `t-${h.toString(36)}`;
+}
 
 /** Le texte d'une alerte, prêt à afficher ou à envoyer en notification. */
 export type MessageAlerte = { titre: string; corps: string; favori: boolean };
@@ -50,7 +67,7 @@ export function messagesAlerte(
     if (favoris.has(p.id)) {
       messages.push({
         titre: `⭐ ${p.libelle} approche`,
-        corps: `${p.genre === "avion" ? "Avion" : "Bateau"} favori à ${distanceCourte(p.distance)} de toi.`,
+        corps: `${MOTS[p.genre]} favori à ${distanceCourte(p.distance)} de toi.`,
         favori: true,
       });
     } else {

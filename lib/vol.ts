@@ -25,6 +25,8 @@ export type InfosVol = {
   arrivee: Aeroport | null;
   modele: string | null;
   proprietaire: string | null;
+  /** Pays du propriétaire enregistré. */
+  paysProprietaire: string | null;
   photo: string | null;
   miniature: string | null;
 };
@@ -60,6 +62,7 @@ export function convertirAdsbdb(reponse: unknown): InfosVol {
     arrivee: lireAeroport(route?.destination),
     modele,
     proprietaire: appareil?.registered_owner ?? null,
+    paysProprietaire: appareil?.registered_owner_country_name ?? null,
     photo: appareil?.url_photo ?? null,
     miniature: appareil?.url_photo_thumbnail ?? null,
   };

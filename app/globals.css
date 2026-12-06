@@ -182,3 +182,5 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .navire-destination { flex: 1; text-align: right; }
 .navire-destination .vol-code { font-size: 16px; }
 .fiche-train .fiche-reduire { right: 40px; }
+.arret-passe td { color: #9ca3af; }
+.train-arrets { margin-top: 10px; }

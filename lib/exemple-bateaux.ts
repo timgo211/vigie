@@ -34,6 +34,8 @@ export function navireExemple(mmsi: number): { infos: import("./navire.ts").Info
       pavillon: "🇫🇷 FR", indicatifRadio: "FABC", imo: 9123456, longueur: 185, largeur: 30, tirantEau: 6.5,
       destination: b?.destination ?? null, eta: Date.now() + 5 * 3600_000, pres: "Le Havre",
       anneeConstruction: 2004, proprietaire: "Brittany Ferries", portAttache: "Morlaix", photo: null,
+      statut: "En route (moteur)", vuLe: Date.now() - 20_000, premiereFois: Date.parse("2019-03-01"), jauge: 33_000,
+      portEnLourd: 6_000, constructeur: "Van der Giessen", exploitant: "Brittany Ferries", anciensNoms: ["NORMANDIE EXPRESS"], wikipedia: null,
     },
     trace,
   };

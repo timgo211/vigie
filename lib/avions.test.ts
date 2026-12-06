@@ -1,7 +1,7 @@
 // Tests de la conversion des données. Lancer avec : npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertirAvions, nettoyerIndicatif } from "./avions.ts";
+import { categorieEnClair, convertirAvions, nettoyerIndicatif, paysImmatriculation } from "./avions.ts";
 import { avionsExemple } from "./exemple.ts";
 
 test("convertit un avion complet", () => {
@@ -42,4 +42,23 @@ test("nettoie l'indicatif tapé", () => {
 
 test("les données d'exemple se convertissent", () => {
   assert.equal(convertirAvions(avionsExemple()).length, 5);
+});
+
+test("paysImmatriculation reconnaît les préfixes courants", () => {
+  assert.equal(paysImmatriculation("F-HBNA"), "France");
+  assert.equal(paysImmatriculation("EI-DVM"), "Irlande");
+  assert.equal(paysImmatriculation("N607KW"), "États-Unis");
+  assert.equal(paysImmatriculation("NOPE"), null);
+  assert.equal(paysImmatriculation(null), null);
+});
+
+test("convertirAvions garde les détails envoyés par l'avion", () => {
+  const [a] = convertirAvions({ ac: [{ hex: "abc123", lat: 1, lon: 2, ias: 280, mach: 0.78, category: "A3", dbFlags: 1, emergency: "none", desc: " AIRBUS A-320 " }] });
+  assert.equal(a.plus?.vitesseAir, 280);
+  assert.equal(a.plus?.militaire, true);
+  assert.equal(a.plus?.urgence, undefined);
+  assert.equal(a.plus?.description, "AIRBUS A-320");
+  assert.equal(categorieEnClair("A3"), "Avion moyen-gros (< 136 t)");
+  const [b] = convertirAvions({ ac: [{ hex: "def456", lat: 1, lon: 2 }] });
+  assert.equal(b.plus, undefined);
 });
