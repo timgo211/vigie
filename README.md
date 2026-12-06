@@ -1,6 +1,6 @@
 # Vigie
 
-Les avions et les bateaux autour de toi, en direct, sur une carte. Les trains viendront ensuite.
+Les avions, les bateaux et les trains autour de toi, en direct, sur une carte.
 
 ## Lancer le projet sur ton ordinateur
 
@@ -15,11 +15,15 @@ npm run dev                # lance l'application
 Ouvre ensuite http://localhost:3000 dans ton navigateur.
 
 Pas de connexion à adsb.lol ? Mets `ADSB_DEMO=1` dans `.env.local` pour voir des avions d'exemple.
-Pour des bateaux d'exemple, mets `AIS_DEMO=1`.
+Pour des bateaux d'exemple, mets `AIS_DEMO=1` ; pour des trains d'exemple, `TRAINS_DEMO=1`.
 
 ## Les bateaux
 
 Les bateaux viennent d'[Open Waters AIS](https://openwaters.io/ais/), lu **sans jeton ni compte** : rien à configurer. Sans jeton, chaque demande couvre au plus 100 degrés carrés (environ 10° × 10°). Quand la carte montre une zone plus grande, seuls les bateaux du centre s'affichent : zoome pour en voir partout.
+
+## Les trains
+
+Le bouton **Trains** affiche les gares (à partir d'un zoom de ville). Un clic sur une gare montre les départs de l'heure qui vient, avec les retards, les suppressions et les alertes. Les données viennent des flux ouverts de la SNCF, sans clé : la liste des gares (GTFS) et le temps réel (GTFS-RT, mis à jour toutes les 2 minutes). La SNCF garantit le temps réel pour les TGV et Intercités ; les TER sont souvent présents mais pas toujours. Il n'y a pas de position GPS des trains.
 
 ## Les fichiers importants
 
@@ -32,16 +36,20 @@ Les bateaux viennent d'[Open Waters AIS](https://openwaters.io/ais/), lu **sans 
 | `lib/openwaters.ts` | La lecture des réponses d'Open Waters et la limite de 100 degrés carrés |
 | `lib/bateaux.ts` | Le type `Bateau`, les types de navire et la recherche par nom |
 | `components/Carte.tsx` | La carte, ses deux calques et l'actualisation toutes les 5 secondes |
-| `components/Filtres.tsx` | Les boutons Avions et Bateaux |
+| `components/Filtres.tsx` | Les boutons Avions, Bateaux, Trains et Autour de moi |
 | `components/FicheAvion.tsx` | La fiche affichée au clic sur un avion |
 | `components/FicheBateau.tsx` | La fiche affichée au clic sur un bateau |
+| `components/FicheGare.tsx` | La fiche d'une gare : départs, retards, alertes |
+| `app/api/trains/route.ts` | La route serveur des gares et des départs |
+| `lib/trains.ts` | La lecture des données SNCF (gares, départs, alertes) |
+| `lib/sources-trains.ts` | Le téléchargement des données SNCF, avec cache |
 | `components/Recherche.tsx` | La recherche d'un vol (indicatif) ou d'un bateau (nom ou MMSI) |
 | `components/AutourDeMoi.tsx` | Le panneau « Autour de moi » : rayon et liste triée par distance |
 | `lib/distance.ts` | Les calculs de distance et le cercle du mode « Autour de moi » |
 
 ## Commandes utiles
 
-- `npm test` : lance les tests (données des avions et des bateaux, distances).
+- `npm test` : lance les tests (avions, bateaux, trains, distances).
 - `npm run typecheck` : vérifie les types TypeScript.
 - `npm run build` : prépare la version de production.
 
@@ -49,4 +57,5 @@ Les bateaux viennent d'[Open Waters AIS](https://openwaters.io/ais/), lu **sans 
 
 - Avions : [adsb.lol](https://adsb.lol), licence ODbL 1.0. L'attribution doit rester visible dans l'app.
 - Bateaux : [Open Waters AIS](https://openwaters.io/ais/). Lecture gratuite sans jeton pour un usage personnel ; une app payante demande un abonnement (voir les [tarifs](https://openwaters.io/ais/pricing/)). Les licences des sources d'origine s'appliquent aussi.
+- Trains : [SNCF, Horaires SNCF](https://www.data.gouv.fr/datasets/horaires-sncf), licence ODbL.
 - Fond de carte : [OpenFreeMap](https://openfreemap.org) et © les contributeurs OpenStreetMap.

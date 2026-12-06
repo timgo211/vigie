@@ -8,10 +8,12 @@ import type { Map as CarteMapLibre, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
+import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, type Point } from "@/lib/distance.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
+import FicheGare from "./FicheGare";
 import Filtres, { type Calques } from "./Filtres";
 import Recherche, { type Resultat } from "./Recherche";
 
@@ -22,8 +24,18 @@ const CENTRE_FRANCE: [number, number] = [2.5, 46.6];
 const STYLE_CARTE =
   process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
 
+/** Les gares ne s'affichent qu'à partir de ce zoom (sinon il y en a trop). */
+const ZOOM_MIN_GARES = 8;
+
 /** Ce que l'utilisateur a sélectionné en cliquant. */
-type Selection = { genre: "avion"; hex: string } | { genre: "bateau"; mmsi: number } | null;
+type Selection =
+  | { genre: "avion"; hex: string }
+  | { genre: "bateau"; mmsi: number }
+  | { genre: "gare"; uic: string }
+  | null;
+
+/** Le calque (filtre) dont dépend chaque genre d'élément. */
+const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains" } as const;
 
 /** Liste d'avions → GeoJSON (le format qu'attend MapLibre). */
 function avionsVersGeoJSON(avions: Avion[]): GeoJSON.FeatureCollection {
@@ -45,6 +57,18 @@ function bateauxVersGeoJSON(bateaux: Bateau[]): GeoJSON.FeatureCollection {
       type: "Feature",
       geometry: { type: "Point", coordinates: [b.longitude, b.latitude] },
       properties: { mmsi: b.mmsi, nom: b.nom ?? "", cap: b.cap ?? 0 },
+    })),
+  };
+}
+
+/** Liste de gares → GeoJSON. */
+function garesVersGeoJSON(gares: Gare[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: gares.map((g) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [g.longitude, g.latitude] },
+      properties: { uic: g.uic, nom: g.nom },
     })),
   };
 }
@@ -87,9 +111,12 @@ export default function Carte() {
   const carteRef = useRef<CarteMapLibre | null>(null);
   const [avions, setAvions] = useState<Avion[]>([]);
   const [bateaux, setBateaux] = useState<Bateau[]>([]);
+  const [gares, setGares] = useState<Gare[]>([]);
+  // Dernière zone pour laquelle on a chargé les gares (elles ne bougent pas).
+  const zoneGaresRef = useRef<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
-  const [calques, setCalques] = useState<Calques>({ avions: true, bateaux: true });
-  const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string }>({});
+  const [calques, setCalques] = useState<Calques>({ avions: true, bateaux: true, trains: true });
+  const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
   const [autourActif, setAutourActif] = useState(false);
@@ -123,7 +150,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: false,
-          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Bateaux : Open Waters AIS"],
+          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL"],
         }),
       );
       carte.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
@@ -178,6 +205,18 @@ export default function Carte() {
           paint: { "circle-radius": 7, "circle-color": "#3b82f6", "circle-stroke-color": "#fff", "circle-stroke-width": 2 },
         });
 
+        // Les gares : un point rouge, et leur nom à partir du zoom 10.
+        carte.addSource("gares", { type: "geojson", data: garesVersGeoJSON([]) });
+        carte.addLayer({
+          id: "gares", type: "circle", source: "gares",
+          paint: { "circle-radius": 5, "circle-color": "#dc2626", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 },
+        });
+        carte.addLayer({
+          id: "gares-noms", type: "symbol", source: "gares", minzoom: 10,
+          layout: { "text-field": ["get", "nom"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.2], "text-optional": true },
+          paint: peintureTexte,
+        });
+
         // Calque bateaux ensuite, pour que les avions passent au-dessus.
         carte.addSource("bateaux", { type: "geojson", data: bateauxVersGeoJSON([]) });
         carte.addLayer({
@@ -224,7 +263,13 @@ export default function Carte() {
           const mmsi = Number(e.features?.[0]?.properties?.mmsi);
           if (mmsi) setSelection({ genre: "bateau", mmsi });
         });
-        for (const calque of ["avions", "bateaux"]) {
+        carte.on("click", "gares", (e) => {
+          // Avions et bateaux ont la priorité s'ils sont sous le doigt.
+          if (carte.queryRenderedFeatures(e.point, { layers: ["avions", "bateaux"] }).length) return;
+          const uic = e.features?.[0]?.properties?.uic;
+          if (typeof uic === "string") setSelection({ genre: "gare", uic });
+        });
+        for (const calque of ["avions", "bateaux", "gares"]) {
           carte.on("mouseenter", calque, () => (carte.getCanvas().style.cursor = "pointer"));
           carte.on("mouseleave", calque, () => (carte.getCanvas().style.cursor = ""));
         }
@@ -263,6 +308,20 @@ export default function Carte() {
           .catch((e) => setErreurs((x) => ({ ...x, bateaux: e.message }))),
       );
     }
+    // Les gares : seulement à partir d'un certain zoom, et seulement si la zone a changé.
+    if (actifs.trains && carte.getZoom() >= ZOOM_MIN_GARES) {
+      const zone = zoneVisible(carte);
+      if (zone !== zoneGaresRef.current) {
+        taches.push(
+          chargerJSON(`/api/trains?${zone}`)
+            .then((d) => { zoneGaresRef.current = zone; setGares(d.gares); setErreurs((x) => ({ ...x, trains: undefined })); })
+            .catch((e) => setErreurs((x) => ({ ...x, trains: e.message }))),
+        );
+      }
+    } else if (zoneGaresRef.current !== null) {
+      zoneGaresRef.current = null;
+      setGares([]);
+    }
     await Promise.all(taches);
   }, []);
 
@@ -293,6 +352,9 @@ export default function Carte() {
   useEffect(() => {
     (carteRef.current?.getSource("bateaux") as GeoJSONSource | undefined)?.setData(bateauxVersGeoJSON(bateaux));
   }, [bateaux, carteChargee]);
+  useEffect(() => {
+    (carteRef.current?.getSource("gares") as GeoJSONSource | undefined)?.setData(garesVersGeoJSON(gares));
+  }, [gares, carteChargee]);
 
   // 4. Agrandir l'élément sélectionné.
   useEffect(() => {
@@ -310,13 +372,17 @@ export default function Carte() {
     if (!carteChargee || !carte) return;
     carte.setLayoutProperty("avions", "visibility", calques.avions ? "visible" : "none");
     carte.setLayoutProperty("bateaux", "visibility", calques.bateaux ? "visible" : "none");
+    carte.setLayoutProperty("gares", "visibility", calques.trains ? "visible" : "none");
+    carte.setLayoutProperty("gares-noms", "visibility", calques.trains ? "visible" : "none");
+    if (!calques.trains) zoneGaresRef.current = null;
     // On efface l'erreur et la fiche d'un calque qu'on vient de cacher.
     setErreurs((x) => ({
       ...x,
       avions: calques.avions ? x.avions : undefined,
       bateaux: calques.bateaux ? x.bateaux : undefined,
+      trains: calques.trains ? x.trains : undefined,
     }));
-    setSelection((s) => (s && !calques[s.genre === "avion" ? "avions" : "bateaux"] ? null : s));
+    setSelection((s) => (s && !calques[CALQUE_DU_GENRE[s.genre]] ? null : s));
     // Recharger tout de suite le calque qu'on vient d'activer.
     rafraichir();
   }, [calques, carteChargee, rafraichir]);
@@ -396,7 +462,8 @@ export default function Carte() {
 
   const avionChoisi = selection?.genre === "avion" ? avions.find((a) => a.hex === selection.hex) : undefined;
   const bateauChoisi = selection?.genre === "bateau" ? bateaux.find((b) => b.mmsi === selection.mmsi) : undefined;
-  const messages = [erreurs.carte, erreurs.avions, erreurs.bateaux].filter(Boolean);
+  const gareChoisie = selection?.genre === "gare" ? gares.find((g) => g.uic === selection.uic) : undefined;
+  const messages = [erreurs.carte, erreurs.avions, erreurs.bateaux, erreurs.trains].filter(Boolean);
 
   return (
     <div className="carte-page">
@@ -427,6 +494,7 @@ export default function Carte() {
       )}
       {avionChoisi && <FicheAvion avion={avionChoisi} surFermer={() => setSelection(null)} />}
       {bateauChoisi && <FicheBateau bateau={bateauChoisi} surFermer={() => setSelection(null)} />}
+      {gareChoisie && <FicheGare gare={gareChoisie} surFermer={() => setSelection(null)} />}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 // Les filtres de la carte : afficher ou cacher les avions et les bateaux,
 // et le bouton du mode "autour de moi".
-// (Le filtre Trains viendra en semaine 4.)
+// Les trains montrent les gares (à partir d'un zoom suffisant) et leurs départs.
 
-export type Calques = { avions: boolean; bateaux: boolean };
+export type Calques = { avions: boolean; bateaux: boolean; trains: boolean };
 
 type Props = {
   calques: Calques;
@@ -28,6 +28,7 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
     <div className="filtres" role="group" aria-label="Filtres de la carte">
       {bouton("avions", "Avions")}
       {bouton("bateaux", "Bateaux")}
+      {bouton("trains", "Trains")}
       <button
         type="button"
         className={`filtre filtre-autour ${autourActif ? "actif" : ""}`}

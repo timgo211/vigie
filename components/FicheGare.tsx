@@ -1,0 +1,88 @@
+"use client";
+// La fiche d'une gare : prochains départs (avec retards) et alertes SNCF.
+// Elle se recharge toute seule chaque minute.
+import { useEffect, useState } from "react";
+import type { Alerte, Depart, Gare } from "@/lib/trains.ts";
+
+type Props = {
+  gare: Gare;
+  surFermer: () => void;
+};
+
+type Donnees = { departs: Depart[] | null; alertes: Alerte[] | null };
+
+/** Heure au format français, ex. "14:05". */
+function heure(ms: number): string {
+  return new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+}
+
+export default function FicheGare({ gare, surFermer }: Props) {
+  const [donnees, setDonnees] = useState<Donnees | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  useEffect(() => {
+    let actif = true;
+    setDonnees(null);
+    setErreur(null);
+    async function charger() {
+      try {
+        const reponse = await fetch(`/api/trains?uic=${gare.uic}`);
+        const json = await reponse.json();
+        if (!reponse.ok) throw new Error(json.erreur);
+        if (actif) { setDonnees(json); setErreur(null); }
+      } catch (e) {
+        if (actif) setErreur(e instanceof Error && e.message ? e.message : "Impossible de charger la gare.");
+      }
+    }
+    charger();
+    const minuteur = setInterval(charger, 60_000);
+    return () => { actif = false; clearInterval(minuteur); };
+  }, [gare.uic]);
+
+  return (
+    <aside className="fiche fiche-gare" aria-label="Fiche de la gare">
+      <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
+      <h2>{gare.nom}</h2>
+
+      {erreur && <p className="fiche-note">{erreur}</p>}
+      {!donnees && !erreur && <p className="fiche-note">Chargement…</p>}
+
+      {donnees?.alertes && donnees.alertes.length > 0 && (
+        <ul className="gare-alertes">
+          {donnees.alertes.map((a) => (
+            <li key={a.titre}>
+              <strong>{a.titre}</strong>
+              {a.description && <span>{a.description}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {donnees && (
+        donnees.departs === null ? (
+          <p className="fiche-note">Le temps réel SNCF ne répond pas pour l'instant.</p>
+        ) : donnees.departs.length === 0 ? (
+          <p className="fiche-note">Aucun départ dans l'heure qui vient (TGV, Intercités et TER suivis par la SNCF).</p>
+        ) : (
+          <table className="gare-departs">
+            <thead>
+              <tr><th>Heure</th><th>Train</th><th>Vers</th><th>État</th></tr>
+            </thead>
+            <tbody>
+              {donnees.departs.map((d, i) => (
+                <tr key={`${d.numero}-${d.heurePrevue}-${i}`}>
+                  <td>{heure(d.heurePrevue)}</td>
+                  <td>{[d.categorie, d.numero].filter(Boolean).join(" ") || "—"}</td>
+                  <td>{d.destination ?? "—"}</td>
+                  <td className={d.supprime ? "etat-supprime" : d.retardMin > 0 ? "etat-retard" : "etat-ok"}>
+                    {d.supprime ? "Supprimé" : d.retardMin > 0 ? `+${d.retardMin} min` : "À l'heure"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      )}
+    </aside>
+  );
+}
