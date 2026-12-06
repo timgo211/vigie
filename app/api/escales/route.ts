@@ -2,7 +2,7 @@
 // (source : Global Fishing Watch, jeton gratuit GFW_TOKEN sur Netlify).
 // Sans jeton : { escales: null } et la fiche n'affiche rien.
 import { NextResponse } from "next/server";
-import { convertirEscales, idDepuisRecherche, type Escale } from "@/lib/gfw.ts";
+import { convertirEscales, idDepuisRecherche, idsDepuisRecherche, type Escale } from "@/lib/gfw.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,8 @@ export async function GET(requete: Request) {
   try {
     const recherche = await lire(`/vessels/search?query=${mmsi}&datasets[0]=public-global-vessel-identity:latest`);
     const id = idDepuisRecherche(recherche, mmsi);
+    const ids = idsDepuisRecherche(recherche, mmsi);
+    if (id && !ids.includes(id)) ids.push(id);
     let escales: Escale[] = [];
     let brutes = 0;
     let format: { cles: string[]; visite: string[] } | null = null;
@@ -36,8 +38,8 @@ export async function GET(requete: Request) {
       const jour = (ms: number) => new Date(ms).toISOString().slice(0, 10);
       const fin = Date.now(), debut = fin - 183 * 86_400_000;
       const evenements = await lire(
-        `/events?datasets[0]=public-global-port-visits-events:latest&vessels[0]=${encodeURIComponent(id)}` +
-        `&start-date=${jour(debut)}&end-date=${jour(fin)}&limit=30&offset=0`,
+        `/events?datasets[0]=public-global-port-visits-events:latest&${ids.map((x, i) => `vessels[${i}]=${encodeURIComponent(x)}`).join("&")}` +
+        `&start-date=${jour(debut)}&end-date=${jour(fin)}&limit=50&offset=0`,
       );
       brutes = Array.isArray(evenements?.entries) ? evenements.entries.length : -1;
       // Les noms des champs du premier événement, pour vérifier le format lu.
