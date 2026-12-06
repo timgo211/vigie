@@ -27,6 +27,17 @@ Les bateaux viennent d'[Open Waters AIS](https://openwaters.io/ais/), lu **sans 
 
 Le bouton **Trains** affiche les gares (à partir d'un zoom de ville). Un clic sur une gare montre les départs de l'heure qui vient, avec les retards, les suppressions et les alertes. Les données viennent des flux ouverts de la SNCF, sans clé : la liste des gares (GTFS) et le temps réel (GTFS-RT, mis à jour toutes les 2 minutes). La SNCF garantit le temps réel pour les TGV et Intercités ; les TER sont souvent présents mais pas toujours. Il n'y a pas de position GPS des trains.
 
+## La fiche d'un avion
+
+Un clic sur un avion montre son trajet sur la carte : **trait plein** pour le chemin déjà fait depuis le décollage (positions enregistrées par adsb.lol), **pointillés** jusqu'à l'aéroport d'arrivée. La fiche donne la compagnie, le départ et l'arrivée, l'avancement du vol, une heure d'arrivée estimée, le modèle exact, le propriétaire et une photo.
+
+D'où viennent ces infos (gratuites) : [adsbdb.com](https://www.adsbdb.com) pour la compagnie, les aéroports et le modèle ; [airport-data.com](https://www.airport-data.com) pour les photos ; adsb.lol pour le trajet fait.
+
+Limites, à connaître :
+- Les **pointillés ne sont pas le vrai plan de vol** : c'est la route la plus courte jusqu'à l'arrivée. Les plans de vol déposés ne sont pas publics gratuitement.
+- L'**heure d'arrivée est une estimation** (distance restante ÷ vitesse). Les horaires prévus, retards, portes et terminaux viennent de services payants (FlightAware, Flightradar24…), donc absents.
+- Départ et arrivée sont devinés d'après le numéro de vol : parfois inconnus ou faux (vols privés, militaires, changements de dernière minute).
+
 ## Les alertes « autour de moi »
 
 Dans le panneau **Autour de moi**, le bouton **🔔 M'alerter** prévient quand un avion ou un bateau entre dans ton rayon : un bandeau dans l'appli, une vibration et une notification du téléphone (si tu l'autorises). Ce qui est déjà dans le rayon quand tu allumes les alertes ne déclenche rien, et chaque avion ou bateau ne prévient qu'une fois par visite.
@@ -77,6 +88,8 @@ Sans réseau, l'appli affiche une page « Pas de réseau » avec un bouton Rées
 | `app/manifest.ts` | Le manifeste qui rend l'appli installable (nom, icône, couleurs) |
 | `components/Installer.tsx` | Le bouton « Installer » (Chrome) |
 | `public/hors-ligne.html` | La page affichée sans réseau |
+| `app/api/vol/route.ts` | Détails d'un avion (adsbdb) et trajet déjà fait (adsb.lol) |
+| `lib/vol.ts` | Lecture de ces données, route la plus courte, temps restant |
 | `lib/veille.ts` | Les alertes appli fermée : ce qui entre dans le rayon du lieu surveillé |
 | `lib/verifier-veilles.ts` | Un tour de vérification de tous les lieux surveillés |
 | `netlify/functions/veille.mts` | La tâche planifiée Netlify (toutes les 5 minutes) |

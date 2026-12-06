@@ -9,7 +9,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { Gare } from "@/lib/trains.ts";
-import { autourDe, cercle, type Point } from "@/lib/distance.ts";
+import { autourDe, cercle, distanceKm, type Point } from "@/lib/distance.ts";
+import { orthodromie, type InfosVol } from "@/lib/vol.ts";
 import { messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
@@ -43,6 +44,12 @@ const DUREE_BANDEAU_MS = 6_000;
 /** Identifiant d'un avion ou d'un bateau pour les favoris et les alertes. */
 const idAvion = (hex: string) => `a-${hex}`;
 const idBateau = (mmsi: number) => `b-${mmsi}`;
+
+/** Les détails d'un vol renvoyés par /api/vol. */
+export type DetailsVol = { infos: InfosVol | null; trace: [number, number][] };
+
+/** Toutes les combien de millisecondes on recharge le trajet de l'avion choisi. */
+const INTERVALLE_TRAJET_MS = 30_000;
 
 /** Un bandeau d'alerte affiché dans l'appli. */
 type Bandeau = MessageAlerte & { cle: number };
@@ -142,6 +149,8 @@ export default function Carte() {
   const [favoris, setFavoris] = useState<Set<string>>(new Set());
   const [noteAlertes, setNoteAlertes] = useState<string | null>(null);
   const [bandeaux, setBandeaux] = useState<Bandeau[]>([]);
+  // Détails et trajet de l'avion sélectionné.
+  const [vol, setVol] = useState<DetailsVol | null>(null);
   // Veille appli fermée : le lieu surveillé par le serveur (retenu sur l'appareil).
   const [veille, setVeille] = useState<{ latitude: number; longitude: number; rayonKm: number } | null>(null);
   const [noteVeille, setNoteVeille] = useState<string | null>(null);
@@ -174,7 +183,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: false,
-          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL"],
+          customAttribution: ["Avions : adsb.lol, licence ODbL 1.0", "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL"],
         }),
       );
       carte.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
@@ -238,6 +247,33 @@ export default function Carte() {
         carte.addLayer({
           id: "gares-noms", type: "symbol", source: "gares", minzoom: 10,
           layout: { "text-field": ["get", "nom"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.2], "text-optional": true },
+          paint: peintureTexte,
+        });
+
+        // Le trajet de l'avion choisi : fait en trait plein, à venir en pointillé.
+        carte.addSource("trajet", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        carte.addLayer({
+          id: "trajet-avenir", type: "line", source: "trajet",
+          filter: ["==", ["get", "partie"], "avenir"],
+          layout: { "line-cap": "round" },
+          paint: { "line-color": "#f59e0b", "line-width": 2.5, "line-dasharray": [1.5, 2] },
+        });
+        carte.addLayer({
+          id: "trajet-fait", type: "line", source: "trajet",
+          filter: ["==", ["get", "partie"], "fait"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#f59e0b", "line-width": 3 },
+        });
+        // Les aéroports de départ et d'arrivée, avec leur code.
+        carte.addLayer({
+          id: "trajet-aeroports", type: "circle", source: "trajet",
+          filter: ["==", ["get", "partie"], "aeroport"],
+          paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": "#f59e0b", "circle-stroke-width": 2.5 },
+        });
+        carte.addLayer({
+          id: "trajet-aeroports-noms", type: "symbol", source: "trajet",
+          filter: ["==", ["get", "partie"], "aeroport"],
+          layout: { "text-field": ["get", "code"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-offset": [0, 1.2] },
           paint: peintureTexte,
         });
 
@@ -379,6 +415,52 @@ export default function Carte() {
   useEffect(() => {
     (carteRef.current?.getSource("gares") as GeoJSONSource | undefined)?.setData(garesVersGeoJSON(gares));
   }, [gares, carteChargee]);
+
+  // 3 bis. Charger les détails et le trajet de l'avion choisi (puis toutes les 30 s).
+  const hexChoisi = selection?.genre === "avion" ? selection.hex : null;
+  const indicatifChoisi = hexChoisi ? (avions.find((a) => a.hex === hexChoisi)?.indicatif ?? "") : "";
+  useEffect(() => {
+    setVol(null);
+    if (!hexChoisi) return;
+    let actif = true;
+    const charger = () =>
+      chargerJSON(`/api/vol?hex=${hexChoisi}&indicatif=${encodeURIComponent(indicatifChoisi)}`)
+        .then((d: DetailsVol) => { if (actif) setVol(d); })
+        .catch(() => {}); // Pas de détails : la fiche garde les infos de base.
+    charger();
+    const minuteur = setInterval(charger, INTERVALLE_TRAJET_MS);
+    return () => { actif = false; clearInterval(minuteur); };
+  }, [hexChoisi, indicatifChoisi]);
+
+  // 3 ter. Dessiner le trajet : fait (jusqu'à la position actuelle) et à venir.
+  const avionDuTrajet = hexChoisi ? avions.find((a) => a.hex === hexChoisi) : undefined;
+  useEffect(() => {
+    const source = carteRef.current?.getSource("trajet") as GeoJSONSource | undefined;
+    if (!source) return;
+    const traits: GeoJSON.Feature[] = [];
+    if (avionDuTrajet && vol) {
+      const ici: [number, number] = [avionDuTrajet.longitude, avionDuTrajet.latitude];
+      if (vol.trace.length > 0) {
+        traits.push({ type: "Feature", properties: { partie: "fait" }, geometry: { type: "LineString", coordinates: [...vol.trace, ici] } });
+      }
+      for (const aeroport of [vol.infos?.depart, vol.infos?.arrivee]) {
+        if (aeroport) {
+          traits.push({
+            type: "Feature", properties: { partie: "aeroport", code: aeroport.iata ?? aeroport.icao ?? "" },
+            geometry: { type: "Point", coordinates: [aeroport.longitude, aeroport.latitude] },
+          });
+        }
+      }
+      const arrivee = vol.infos?.arrivee;
+      if (arrivee && avionDuTrajet.altitude !== "sol") {
+        traits.push({
+          type: "Feature", properties: { partie: "avenir" },
+          geometry: { type: "LineString", coordinates: orthodromie(avionDuTrajet, arrivee) },
+        });
+      }
+    }
+    source.setData({ type: "FeatureCollection", features: traits });
+  }, [avionDuTrajet, vol, carteChargee]);
 
   // 4. Agrandir l'élément sélectionné.
   useEffect(() => {
@@ -663,6 +745,8 @@ export default function Carte() {
       {avionChoisi && (
         <FicheAvion
           avion={avionChoisi}
+          vol={vol}
+          distanceRestanteKm={vol?.infos?.arrivee ? distanceKm(avionChoisi, vol.infos.arrivee) : null}
           surFermer={() => setSelection(null)}
           favori={favoris.has(idAvion(avionChoisi.hex))}
           surFavori={() => basculerFavori(idAvion(avionChoisi.hex))}

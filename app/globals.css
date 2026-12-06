@@ -139,3 +139,19 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .toast.favori { background: #92400e; }
 .toast strong { display: block; font-size: 15px; }
 .toast span { font-size: 13px; opacity: 0.9; }
+
+/* Fiche avion détaillée : photo, route départ → arrivée, avancement. */
+.fiche-avion { max-height: 62vh; overflow-y: auto; }
+@media (min-width: 700px) { .fiche-avion { width: 340px; max-height: calc(100vh - 24px); } }
+.fiche-avion h2 { margin-bottom: 2px; }
+.fiche-petit { font-size: 12px; }
+.vol-photo { display: block; margin: 8px 0; position: relative; }
+.vol-photo img { width: 100%; max-height: 160px; object-fit: cover; border-radius: 8px; display: block; background: #f3f4f6; }
+.vol-photo span { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: #fff; text-shadow: 0 0 3px #000; }
+.vol-route { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
+.vol-escale { display: flex; flex-direction: column; align-items: center; min-width: 56px; }
+.vol-code { font-size: 20px; font-weight: 700; }
+.vol-ville { font-size: 12px; color: #6b7280; text-align: center; max-width: 90px; }
+.vol-barre { flex: 1; height: 4px; background: #e5e7eb; border-radius: 2px; position: relative; }
+.vol-barre div { height: 100%; background: #f59e0b; border-radius: 2px; }
+.vol-barre span { position: absolute; top: -10px; transform: translateX(-50%); font-size: 14px; color: #f59e0b; }

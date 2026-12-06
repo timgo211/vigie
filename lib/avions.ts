@@ -19,6 +19,10 @@ export type Avion = {
   vitesse: number | null;
   /** Cap en degrés (0 = nord, 90 = est). */
   cap: number | null;
+  /** Vitesse verticale en pieds par minute (positive = monte). */
+  vitesseVerticale: number | null;
+  /** Code transpondeur à 4 chiffres (7700 = urgence). */
+  squawk: string | null;
 };
 
 /** Un avion tel que l'API adsb.lol le renvoie (seulement les champs utiles). */
@@ -33,6 +37,9 @@ export type AvionBrut = {
   gs?: number;
   track?: number;
   true_heading?: number;
+  baro_rate?: number;
+  geom_rate?: number;
+  squawk?: string;
 };
 
 /**
@@ -58,6 +65,8 @@ export function convertirAvions(reponse: { ac?: AvionBrut[] }): Avion[] {
       vitesse: brut.gs ?? null,
       // On préfère la route suivie ; sinon le cap vrai.
       cap: brut.track ?? brut.true_heading ?? null,
+      vitesseVerticale: brut.baro_rate ?? brut.geom_rate ?? null,
+      squawk: brut.squawk ?? null,
     });
   }
 
