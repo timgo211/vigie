@@ -14,12 +14,20 @@ import {
   type Lancement, type PositionSatellite, type Satellite,
 } from "@/lib/espace.ts";
 import { passages as calculerPassages, SATELLITES_PASSAGES, type Passage } from "@/lib/passages.ts";
+import { HAUTEUR_PROCHE, OBJETS_PASSAGES, type ChoixPassages } from "@/lib/choix-passages.ts";
+import { imagesParSeconde, pageVisible } from "@/lib/economie.ts";
+import { imageSatellite, MAQUETTES, placerMaquette, taillePoints } from "@/lib/maquettes-espace.ts";
 import { activite, auroreIci, latitudeAurore, type MeteoEspace } from "@/lib/meteo-espace.ts";
 
 type Props = {
   surFermer: () => void;
   /** Ma position (pour les passages et les aurores chez moi). */
   moi?: { latitude: number; longitude: number } | null;
+  /** Alertes de passage (ISS, Hubble, Tiangong), partagées avec ⚙ Paramètres. */
+  choixPassages?: ChoixPassages;
+  surChoixPassages?: (c: ChoixPassages) => void;
+  /** Mode économie de batterie : moins d'images par seconde, image moins fine. */
+  economie?: boolean;
 };
 
 /** Distance d'affichage de la Lune et des planètes (en rayons terrestres). */
@@ -112,7 +120,9 @@ function garderSatellite(s: Satellite, groupes: Record<string, boolean>, f: Filt
 /** Une étiquette HTML qui suit un point 3D. */
 type Etiquette = { el: HTMLDivElement; objet: THREE.Object3D; decalage?: THREE.Vector3 };
 
-export default function Espace({ surFermer, moi = null }: Props) {
+export default function Espace({ surFermer, moi = null, choixPassages, surChoixPassages, economie = false }: Props) {
+  const economieRef = useRef(economie);
+  economieRef.current = economie;
   const conteneur = useRef<HTMLDivElement>(null);
   const calqueEtiquettes = useRef<HTMLDivElement>(null);
   const [groupes, setGroupes] = useState<Record<string, boolean>>({ stations: true, visual: true, gnss: false });
@@ -162,7 +172,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
       .then((d: { lancements?: Lancement[] }) => { if (actif) setLancements(d.lancements ?? []); })
       .catch(() => { if (actif) setLancements([]); });
     charger();
-    const minuteur = setInterval(charger, 10 * 60_000);
+    const minuteur = setInterval(() => { if (pageVisible()) charger(); }, 10 * 60_000);
     return () => { actif = false; clearInterval(minuteur); };
   }, []);
 
@@ -173,7 +183,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
       .then((d: MeteoEspace & { erreur?: string }) => { if (actif && !d.erreur) setMeteo(d); })
       .catch(() => {});
     charger();
-    const minuteur = setInterval(charger, 10 * 60_000);
+    const minuteur = setInterval(() => { if (pageVisible()) charger(); }, 10 * 60_000);
     return () => { actif = false; clearInterval(minuteur); };
   }, []);
 
@@ -189,7 +199,9 @@ export default function Espace({ surFermer, moi = null }: Props) {
     const boite = conteneur.current, calque = calqueEtiquettes.current;
     if (!boite || !calque) return;
     const rendu = new THREE.WebGLRenderer({ antialias: true });
-    rendu.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Finesse de l'image : 2 au plus (1 en économie de batterie, 4 fois moins de pixels à calculer).
+    const finesse = () => Math.min(window.devicePixelRatio, economieRef.current ? 1 : 2);
+    rendu.setPixelRatio(finesse());
     rendu.setSize(boite.clientWidth, boite.clientHeight);
     boite.appendChild(rendu.domElement);
     const scene = new THREE.Scene();
@@ -204,6 +216,10 @@ export default function Espace({ surFermer, moi = null }: Props) {
     controles.minDistance = 1.25;
     controles.maxDistance = 220;
     controles.enablePan = false;
+    // Économie de batterie : on ne redessine que si quelque chose a changé
+    // (doigt sur l'écran, satellites ou astres déplacés), au lieu de 60 fois par seconde.
+    let aRedessiner = true;
+    controles.addEventListener("change", () => { aRedessiner = true; });
 
     // Étoiles (décor).
     const etoiles = new THREE.BufferGeometry();
@@ -229,6 +245,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
       if (!t) return;
       const m = terre.material as THREE.MeshPhongMaterial;
       m.map = t; m.color.set("#ffffff"); m.needsUpdate = true;
+      aRedessiner = true;
     });
     // L'atmosphère : un halo bleu.
     scene.add(new THREE.Mesh(
@@ -314,16 +331,24 @@ export default function Espace({ surFermer, moi = null }: Props) {
     scene.add(disqueSoleil);
     etiquette("Soleil", disqueSoleil, "planete");
 
-    // Les satellites : un nuage de points, recalculé chaque seconde.
+    // Les satellites : un nuage de points (léger, même avec 12 000 Starlink),
+    // chaque point dessiné comme un petit satellite avec ses panneaux solaires.
     const geoSats = new THREE.BufferGeometry();
-    const matSats = new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true });
+    const imageSat = imageSatellite();
+    const matSats = new THREE.PointsMaterial({ size: 12, sizeAttenuation: false, vertexColors: true, map: imageSat, alphaTest: 0.35 });
     const nuage = new THREE.Points(geoSats, matSats);
     scene.add(nuage);
     let listeAffichee: Satellite[] = [];
     let positions: (PositionSatellite | null)[] = [];
-    const repereIss = new THREE.Object3D();
-    scene.add(repereIss);
-    const etiquetteIss = etiquette("ISS", repereIss, "iss");
+    // ISS, Hubble, Tiangong : de vraies petites maquettes en 3D, avec leur nom.
+    const maquettes = new Map<number, { objet: THREE.Group; etiquette: Etiquette; echelle: number; pos: [number, number, number] | null }>();
+    for (const [id, m] of Object.entries(MAQUETTES)) {
+      const objet = m.creer();
+      objet.visible = false;
+      objet.userData.norad = Number(id);
+      scene.add(objet);
+      maquettes.set(Number(id), { objet, etiquette: etiquette(m.nom, objet, "iss"), echelle: m.echelle, pos: null });
+    }
     const orbiteChoisie = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: "#f472b6", transparent: true, opacity: 0.8 }));
     scene.add(orbiteChoisie);
     const repereChoisi = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
@@ -351,6 +376,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
       geoAurores.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
       geoAurores.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
       geoAurores.computeBoundingSphere();
+      aRedessiner = true;
     };
 
     const couleurGroupe = Object.fromEntries(GROUPES.map((g) => [g.id, new THREE.Color(g.couleur)]));
@@ -360,7 +386,9 @@ export default function Espace({ surFermer, moi = null }: Props) {
       positions = listeAffichee.map((s) => positionSatellite(s, maintenant));
       const xyz: number[] = [], rgb: number[] = [];
       positions.forEach((p, i) => {
-        if (!p) { xyz.push(0, 0, 0); rgb.push(0, 0, 0); return; }
+        // Pas de point pour les objets qui ont une maquette (ni pour ceux sans position) :
+        // on les range au centre de la Terre, caché, et on les ignore au toucher.
+        if (!p || maquettes.has(listeAffichee[i].id)) { xyz.push(0, 0, 0); rgb.push(0, 0, 0); return; }
         xyz.push(...p.scene);
         const c = couleurGroupe[listeAffichee[i].groupe];
         rgb.push(c.r, c.g, c.b);
@@ -368,11 +396,14 @@ export default function Espace({ surFermer, moi = null }: Props) {
       geoSats.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
       geoSats.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
       geoSats.computeBoundingSphere();
-      // L'ISS, toujours signalée.
-      const i = listeAffichee.findIndex((s) => s.id === 25544);
-      const pIss = i >= 0 ? positions[i] : null;
-      etiquetteIss.el.style.display = pIss ? "" : "none";
-      if (pIss) repereIss.position.set(...pIss.scene);
+      // Les maquettes (ISS, Hubble, Tiangong), si elles passent les filtres.
+      for (const [id, m] of maquettes) {
+        const i = listeAffichee.findIndex((s) => s.id === id);
+        m.pos = i >= 0 ? positions[i]?.scene ?? null : null;
+        m.objet.visible = !!m.pos;
+        m.etiquette.el.style.display = m.pos ? "" : "none";
+        if (m.pos) placerMaquette(m.objet, m.pos, camera, m.echelle);
+      }
       // Le satellite choisi : sa position, son orbite, ses infos.
       const sat = choisiRef.current;
       if (sat) {
@@ -422,6 +453,8 @@ export default function Espace({ surFermer, moi = null }: Props) {
     // Beaucoup de satellites (Starlink) : on recalcule toutes les 3 s pour ménager le téléphone.
     let tour = 0;
     const tictac = setInterval(() => {
+      if (!pageVisible()) return; // appli en arrière-plan : on ne calcule rien
+      aRedessiner = true;
       tour++;
       if (satellitesRef.current.length < 2000 || tour % 3 === 0) mettreAJourSatellites();
       mettreAJourAstres();
@@ -438,11 +471,17 @@ export default function Espace({ surFermer, moi = null }: Props) {
       rayon.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
       // Le seuil suit la distance : de loin, on touche plus facilement.
       rayon.params.Points = { threshold: Math.max(0.03, camera.position.length() * 0.012) };
-      const touche = rayon.intersectObject(nuage)[0];
-      const sat = touche?.index !== undefined ? listeAffichee[touche.index] : undefined;
+      // D'abord les maquettes, puis le nuage (en sautant les points rangés au centre).
+      const surMaquette = rayon.intersectObjects([...maquettes.values()].filter((m) => m.objet.visible).map((m) => m.objet), true)[0];
+      let idMaquette: number | undefined;
+      surMaquette?.object.traverseAncestors((o) => { if (o.userData.norad) idMaquette = o.userData.norad; });
+      const touche = rayon.intersectObject(nuage).find((t) => t.index !== undefined && !maquettes.has(listeAffichee[t.index]?.id));
+      const sat = idMaquette !== undefined ? listeAffichee.find((s) => s.id === idMaquette)
+        : touche?.index !== undefined ? listeAffichee[touche.index] : undefined;
       choisiRef.current = sat ?? null;
       if (!sat) setChoisi(null);
       else { setPanneau("infos"); mettreAJourSatellites(); }
+      aRedessiner = true;
     };
     rendu.domElement.addEventListener("pointerdown", appui);
     rendu.domElement.addEventListener("pointerup", relache);
@@ -451,15 +490,24 @@ export default function Espace({ surFermer, moi = null }: Props) {
       camera.aspect = boite.clientWidth / boite.clientHeight;
       camera.updateProjectionMatrix();
       rendu.setSize(boite.clientWidth, boite.clientHeight);
+      aRedessiner = true;
     };
     window.addEventListener("resize", redimensionner);
 
     // Boucle d'affichage (+ placement des étiquettes).
     const v = new THREE.Vector3();
     let image = 0;
-    const boucle = () => {
+    let derniereImage = 0;
+    const boucle = (t: number) => {
       image = requestAnimationFrame(boucle);
-      controles.update();
+      controles.update(); // fait glisser doucement après un geste (et signale « change »)
+      if (!aRedessiner || t - derniereImage < 1000 / imagesParSeconde(economieRef.current) - 2) return;
+      aRedessiner = false;
+      derniereImage = t;
+      if (rendu.getPixelRatio() !== finesse()) { rendu.setPixelRatio(finesse()); rendu.setSize(boite.clientWidth, boite.clientHeight); }
+      // Taille des satellites et des maquettes selon le recul de la caméra.
+      matSats.size = taillePoints(camera.position.length(), listeAffichee.length);
+      for (const m of maquettes.values()) if (m.pos) placerMaquette(m.objet, m.pos, camera, m.echelle);
       rendu.render(scene, camera);
       for (const e of etiquettes) {
         e.objet.getWorldPosition(v);
@@ -479,7 +527,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
         e.el.style.transform = `translate(${((v.x + 1) / 2) * boite.clientWidth}px, ${((1 - v.y) / 2) * boite.clientHeight}px)`;
       }
     };
-    boucle();
+    image = requestAnimationFrame(boucle);
 
     // Les pas de tir, dès que les lancements sont là.
     (boite as HTMLDivElement & { majPas?: (l: Lancement[]) => void }).majPas = (liste) => {
@@ -492,6 +540,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize());
         pasDeTir.add(m);
       }
+      aRedessiner = true;
     };
 
     return () => {
@@ -541,6 +590,20 @@ export default function Espace({ surFermer, moi = null }: Props) {
   const nbFiltresSat = [filtresSat.pays, filtresSat.type, filtresSat.constellation].filter(Boolean).length;
   const nbFiltresLanc = [filtresLanc.fusee, filtresLanc.agence, filtresLanc.pays, filtresLanc.mission].filter(Boolean).length;
   const iss = satellites.find((s) => s.id === 25544);
+  /** La cloche « Me prévenir de ses passages » pour l'ISS, Hubble, Tiangong. */
+  const cloche = (id: number) => {
+    if (!choixPassages || !surChoixPassages || !SATELLITES_PASSAGES.has(id)) return null;
+    const actif = choixPassages.objets.includes(id);
+    return (
+      <button
+        type="button"
+        className={`filtre ${actif ? "actif" : ""}`}
+        onClick={() => surChoixPassages({ ...choixPassages, objets: actif ? choixPassages.objets.filter((x) => x !== id) : [...choixPassages.objets, id] })}
+      >
+        {actif ? "🔔 Alerte de passage activée" : "🔕 Me prévenir quand il passe près de moi"}
+      </button>
+    );
+  };
 
   return (
     <div className="espace">
@@ -580,6 +643,7 @@ export default function Espace({ surFermer, moi = null }: Props) {
             <dt>Un tour</dt><dd>{Math.round((2 * Math.PI) / choisi.sat.satrec.no)} min</dd>
             <dt>N° NORAD</dt><dd>{choisi.sat.id}</dd>
           </dl>
+          {cloche(choisi.sat.id)}
           <p className="fiche-note fiche-petit">Position calculée à partir des éléments orbitaux de CelesTrak (mis à jour toutes les 6 heures).</p>
         </aside>
       )}
@@ -633,6 +697,25 @@ export default function Espace({ surFermer, moi = null }: Props) {
         <aside className="espace-panneau">
           <button className="fiche-fermer" onClick={() => setPanneau(null)} aria-label="Fermer">×</button>
           <h2>Passages au-dessus de chez toi</h2>
+          {choixPassages && surChoixPassages && (
+            <div className="espace-alertes-passage">
+              <p className="fiche-note">🔔 Me prévenir 5 à 10 min avant :</p>
+              {OBJETS_PASSAGES.map((o) => (
+                <label key={o.id} className="ligne-case">
+                  <input
+                    type="checkbox"
+                    checked={choixPassages.objets.includes(o.id)}
+                    onChange={(e) => surChoixPassages({ ...choixPassages, objets: e.target.checked ? [...choixPassages.objets, o.id] : choixPassages.objets.filter((x) => x !== o.id) })}
+                  />
+                  {o.nom}
+                </label>
+              ))}
+              <label className="ligne-case">
+                <input type="checkbox" checked={choixPassages.tous} onChange={(e) => surChoixPassages({ ...choixPassages, tous: e.target.checked })} />
+                Même de jour (invisible à l&apos;œil nu), s&apos;il monte à plus de {HAUTEUR_PROCHE}°
+              </label>
+            </div>
+          )}
           {!moi && <p className="fiche-note">Position inconnue : autorise la localisation sur la carte.</p>}
           {moi && listePassages === null && <p className="fiche-note">Calcul…</p>}
           {listePassages?.length === 0 && <p className="fiche-note">Aucun passage dans les 48 h.</p>}
@@ -648,7 +731,6 @@ export default function Espace({ surFermer, moi = null }: Props) {
               </li>
             ))}
           </ul>
-          <p className="fiche-note fiche-petit">Pour être prévenu 5 à 10 minutes avant un passage visible : ⚙ Paramètres → Passages de l&apos;ISS.</p>
         </aside>
       )}
 

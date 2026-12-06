@@ -2,6 +2,7 @@
 // Webcams publiques en direct autour d'un lieu (aéroport, port, gare).
 // Rien n'est affiché s'il n'y a pas de webcam (ou pas encore de clé Windy).
 // Chaque image renvoie vers sa page Windy (obligatoire pour l'offre gratuite).
+import { pageVisible } from "@/lib/economie.ts";
 import { useEffect, useState } from "react";
 import type { Webcam } from "@/lib/webcams.ts";
 
@@ -24,7 +25,7 @@ export default function Webcams({ latitude, longitude, rayonKm = 10 }: Props) {
     }
     charger();
     // Les images expirent après 10 min : on recharge toutes les 5 min.
-    const minuteur = setInterval(charger, 5 * 60_000);
+    const minuteur = setInterval(() => { if (pageVisible()) charger(); }, 5 * 60_000);
     return () => { actif = false; clearInterval(minuteur); };
   }, [latitude, longitude, rayonKm]);
 

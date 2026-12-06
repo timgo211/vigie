@@ -23,8 +23,9 @@ export type Passage = {
   visible: boolean;
 };
 
-/** Satellites suivis pour les alertes de passage. */
-export const SATELLITES_PASSAGES = new Set([25544, 48274, 20580]); // ISS, Tiangong, Hubble
+// Les objets suivis et le choix des alertes : dans un petit fichier à part (sans calcul lourd).
+export { SATELLITES_PASSAGES, OBJETS_PASSAGES, CHOIX_PASSAGES_VIDE, HAUTEUR_PROCHE, lireChoixPassages, passageAPrevenir, type ChoixPassages } from "./choix-passages.ts";
+import { SATELLITES_PASSAGES } from "./choix-passages.ts";
 
 const POINTS = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
 export function pointCardinal(azimutDeg: number): string {
@@ -117,6 +118,8 @@ export function messagePassage(p: Passage, maintenant: number): { titre: string;
   const heure = new Date(p.heureMax).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
   return {
     titre: `🛰 ${nomCourt(p.nom)} passe ${minutes > 0 ? `dans ${minutes} min` : "maintenant"}`,
-    corps: `Visible à l'œil nu : arrive du ${p.depuis}, monte à ${p.hauteurMax}° vers ${heure}, repart vers le ${p.vers}.`,
+    corps: p.visible
+      ? `Visible à l'œil nu : arrive du ${p.depuis}, monte à ${p.hauteurMax}° vers ${heure}, repart vers le ${p.vers}.`
+      : `Passe au-dessus de toi (pas visible à l'œil nu) : arrive du ${p.depuis}, monte à ${p.hauteurMax}° vers ${heure}, repart vers le ${p.vers}.`,
   };
 }

@@ -16,6 +16,7 @@ import { couperTrace, trainsMaintenant, type DetailsTrain, type SegmentTrain, ty
 import { ajouterHistorique } from "@/lib/historique.ts";
 import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
+import { intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
@@ -23,6 +24,7 @@ import FiltresPlus from "./FiltresPlus";
 import Parametres from "./Parametres";
 import Statistiques, { CLE_STATS } from "./Statistiques";
 import ModeCiel from "./ModeCiel";
+import { chargerAvions } from "@/lib/avions-direct.ts";
 import Spotter, { type ObjetCourant } from "./Spotter";
 import Replay from "./Replay";
 import Classement from "./Classement";
@@ -32,6 +34,7 @@ import dynamic from "next/dynamic";
 
 import { adresseVent, convertirVent, grille, RADAR_ZOOM_MAX, RAINVIEWER_INDEX, tuilesRadar, type Vent } from "@/lib/meteo.ts";
 import { noterPassages, statsVides, type Stats } from "@/lib/stats.ts";
+import { CHOIX_PASSAGES_VIDE, lireChoixPassages, type ChoixPassages } from "@/lib/choix-passages.ts";
 import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
 import { dansHeureCalme, type HeureCalme } from "@/lib/calme.ts";
 import FicheAeroport from "./FicheAeroport";
@@ -54,7 +57,6 @@ import { agrandissement, genreAvion, genreBateau, maquette, styleCockpit, type G
 const Espace = dynamic(() => import("./Espace"), { ssr: false });
 
 /** Toutes les combien de millisecondes on recharge les données. */
-const INTERVALLE_MS = 5_000;
 /** Centre de la France, utilisé si la géolocalisation est refusée. */
 const CENTRE_FRANCE: [number, number] = [2.5, 46.6];
 const STYLE_CARTE =
@@ -349,7 +351,9 @@ export default function Carte() {
   const [parametresOuvert, setParametresOuvert] = useState(false);
   const [theme, setTheme] = useState<Theme>("auto");
   const [calme, setCalme] = useState<HeureCalme | null>(null);
-  const [passages, setPassages] = useState(false);
+  // Alertes de passage (ISS, Hubble, Tiangong) : lesquels, et même invisibles ou pas.
+  const [choixPassages, setChoixPassages] = useState<ChoixPassages>(CHOIX_PASSAGES_VIDE);
+  const passages = choixPassages.objets.length > 0;
   const [pannes, setPannes] = useState(0);
   // Météo (radar de pluie et vent), statistiques, vue 3D.
   const [meteo, setMeteo] = useState(false);
@@ -358,6 +362,12 @@ export default function Carte() {
   const [vue, setVue] = useState<"3d" | "cockpit" | null>(null);
   const [ciel, setCiel] = useState(false);
   const [espace, setEspace] = useState(false);
+  const espaceRef = useRef(false);
+  espaceRef.current = espace;
+  // Économie de batterie (⚙) : rafraîchissements espacés, 3D allégée.
+  const economie = useEconomie();
+  const economieRef = useRef(false);
+  economieRef.current = economie.active;
   // Outils : carnet Spotter, replay 24 h, classement des lieux.
   const [outil, setOutil] = useState<"menu" | "spotter" | "replay" | "classement" | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
@@ -829,7 +839,7 @@ export default function Carte() {
       // Bouton « me localiser » : recentre la carte sur ma position.
       carte.addControl(
         new maplibregl.GeolocateControl({
-          positionOptions: { enableHighAccuracy: true },
+          positionOptions: POSITION_ECONOME, // position approximative : suffit pour recentrer et consomme moins de batterie
           fitBoundsOptions: { maxZoom: 10 },
           trackUserLocation: false,
           showAccuracyCircle: false,
@@ -844,7 +854,7 @@ export default function Carte() {
           setMaPosition({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
         },
         () => {}, // Refus : on reste sur la France.
-        { timeout: 10_000 },
+        POSITION_ECONOME,
       );
 
       let carteDejaChargee = false;
@@ -1134,7 +1144,7 @@ export default function Carte() {
     const taches: Promise<void>[] = [];
     if (actifs.avions) {
       taches.push(
-        chargerJSON(`/api/aircraft?lat=${lat}&lon=${lng}&dist=${rayonVisibleNM(carte)}`)
+        chargerAvions(lat, lng, rayonVisibleNM(carte))
           .then((d) => {
             ajouterPositions(historiqueRef.current, d.avions, Date.now());
             setAvions(d.avions);
@@ -1209,11 +1219,22 @@ export default function Carte() {
     if (!carteChargee) return;
     let minuteur: ReturnType<typeof setTimeout>;
     let actif = true;
+    let enCours = false;
+    // Économie de batterie : rien n'est rechargé quand l'appli est en arrière-plan
+    // (écran éteint, autre appli) ni quand la vue Espace cache la carte.
     const boucle = async () => {
-      await rafraichir();
-      if (actif) minuteur = setTimeout(boucle, INTERVALLE_MS);
+      if (!actif || enCours) return;
+      clearTimeout(minuteur);
+      if (!pageVisible()) return; // on repartira au retour (visibilitychange)
+      enCours = true;
+      if (!espaceRef.current) await rafraichir().catch(() => {});
+      enCours = false;
+      if (actif) minuteur = setTimeout(boucle, intervalleCarte(economieRef.current));
     };
     boucle();
+    // De retour à l'écran : on recharge tout de suite.
+    const auRetour = () => { if (pageVisible()) boucle(); };
+    document.addEventListener("visibilitychange", auRetour);
     // Quand l'utilisateur a fini de déplacer la carte, on recharge tout de suite
     // la nouvelle zone sans attendre le prochain tour.
     const carte = carteRef.current;
@@ -1221,6 +1242,7 @@ export default function Carte() {
     return () => {
       actif = false;
       clearTimeout(minuteur);
+      document.removeEventListener("visibilitychange", auRetour);
       carte?.off("moveend", rafraichir);
     };
   }, [carteChargee, rafraichir]);
@@ -1536,7 +1558,7 @@ export default function Carte() {
         setMessageAutour(null);
       },
       () => setMessageAutour("Autorise la localisation dans ton navigateur pour utiliser ce mode."),
-      { timeout: 10_000, enableHighAccuracy: true },
+      POSITION_ECONOME, // approximative (Wi-Fi / antennes) : bien assez pour un rayon de plusieurs km
     );
   }, [autourActif]);
 
@@ -1564,7 +1586,7 @@ export default function Carte() {
     setFiltres(lireFiltres(lire<unknown>("vigie-filtres", null)));
     setTheme(themeChoisi());
     setCalme(lire<HeureCalme | null>("vigie-calme", null));
-    setPassages(lire<boolean>("vigie-passages", false));
+    setChoixPassages(lireChoixPassages(lire<unknown>("vigie-passages-choix", null), lire<boolean>("vigie-passages", false)));
     setMeteo(lire("vigie-meteo", false));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
     setVeille(lire("vigie-veille", null));
@@ -1625,9 +1647,17 @@ export default function Carte() {
       calme,
       filtres,
       passages,
+      choixPassages,
     }),
-    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages],
+    [calques.avions, calques.bateaux, calques.trains, calme, filtres, passages, choixPassages],
   );
+
+  /** Change les alertes de passage (depuis ⚙ Paramètres ou 🪐 Espace) et les retient. */
+  const changerChoixPassages = useCallback((c: ChoixPassages) => {
+    setChoixPassages(c);
+    ecrire("vigie-passages-choix", c);
+    if (c.objets.length > 0) preparerNotifications().catch(() => {});
+  }, []);
 
   /** Allume la veille autour de ma position actuelle, ou l'arrête. */
   const basculerVeille = useCallback(async () => {
@@ -1681,7 +1711,7 @@ export default function Carte() {
     }
     activerVeille(reglages).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favoris, favorisSeulement, calme, filtres, passages]);
+  }, [favoris, favorisSeulement, calme, filtres, choixPassages]);
 
   // Carnet Spotter sur la carte.
   useEffect(() => {
@@ -1724,7 +1754,7 @@ export default function Carte() {
       .catch(() => {});
     const lent = setTimeout(() => setReveil(true), 3000);
     lireEtat().finally(() => { clearTimeout(lent); setReveil(false); });
-    const minuteur = setInterval(lireEtat, 120_000);
+    const minuteur = setInterval(() => { if (pageVisible()) lireEtat(); }, 120_000);
     return () => { clearTimeout(lent); clearInterval(minuteur); };
   }, []);
 
@@ -1735,7 +1765,7 @@ export default function Carte() {
     let sats: import("@/lib/espace.ts").Satellite[] = [];
     let chargeLe = 0;
     const verifier = async () => {
-      const [{ lireSatellites }, { messagePassage, passages: calculer, SATELLITES_PASSAGES }] = await Promise.all([import("@/lib/espace.ts"), import("@/lib/passages.ts")]);
+      const [{ lireSatellites }, { messagePassage, passageAPrevenir, passages: calculer, SATELLITES_PASSAGES }] = await Promise.all([import("@/lib/espace.ts"), import("@/lib/passages.ts")]);
       if (Date.now() - chargeLe > 6 * 3_600_000) {
         const d = await fetch("/api/satellites?groupe=stations").then((r) => r.json()).catch(() => null);
         sats = lireSatellites(d?.elements, "stations").filter((x) => SATELLITES_PASSAGES.has(x.id));
@@ -1745,7 +1775,7 @@ export default function Carte() {
       const deja = lire<Record<string, number>>("vigie-passages-vus", {});
       for (const p of calculer(sats, maPosition.latitude, maPosition.longitude, Date.now(), 11, 10, 20)) {
         const cle = `${p.id}-${Math.round(p.debut / 600_000)}`;
-        if (!p.visible || deja[cle]) continue;
+        if (!passageAPrevenir(p, choixPassages) || deja[cle]) continue;
         deja[cle] = Date.now();
         const m = messagePassage(p, Date.now());
         notifier(m.titre, m.corps, `vigie-passage-${p.id}`);
@@ -1757,7 +1787,7 @@ export default function Carte() {
     const minuteur = setInterval(() => verifier().catch(() => {}), 60_000);
     return () => { actif = false; clearInterval(minuteur); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [passages, veille, maPosition?.latitude, maPosition?.longitude, calme]);
+  }, [choixPassages, veille, maPosition?.latitude, maPosition?.longitude, calme]);
 
   // 8. Repérer ce qui entre dans le rayon et prévenir.
   useEffect(() => {
@@ -1945,8 +1975,11 @@ export default function Carte() {
           }}
           calme={calme}
           surCalme={(c) => { setCalme(c); ecrire("vigie-calme", c); }}
-          passages={passages}
-          surPassages={(p) => { setPassages(p); ecrire("vigie-passages", p); if (p) preparerNotifications().catch(() => {}); }}
+          choixPassages={choixPassages}
+          surChoixPassages={changerChoixPassages}
+          economie={economie.reglage}
+          economieActive={economie.active}
+          surEconomie={economie.changer}
           surFermer={() => setParametresOuvert(false)}
         />
       )}
@@ -1958,7 +1991,7 @@ export default function Carte() {
           surFermer={() => setCiel(false)}
         />
       )}
-      {espace && <Espace surFermer={() => setEspace(false)} moi={maPosition} />}
+      {espace && <Espace surFermer={() => setEspace(false)} moi={maPosition} economie={economie.active} choixPassages={choixPassages} surChoixPassages={changerChoixPassages} />}
       {outil === "menu" && (
         <section className="filtres-plus outils" aria-label="Outils">
           <div className="autour-entete">

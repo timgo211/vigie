@@ -38,10 +38,10 @@ const SOURCES: Source[] = [
 /** Les services acceptent au maximum 250 milles nautiques autour d'un point. */
 export const DIST_MAX_NM = 250;
 const DELAI_MAX_MS = 8_000;
-/** Une réponse sert 5 secondes (la carte se rafraîchit toutes les 5 s). */
-const DUREE_CACHE_MS = 5_000;
+/** Une réponse sert 8 secondes (la carte se rafraîchit toutes les 5 s, la veille en profite). */
+const DUREE_CACHE_MS = 8_000;
 /** adsb.fi : au plus une demande par seconde. */
-const ECART_MIN_MS = 1_000;
+const ECART_MIN_MS = 1_100;
 
 const cache = new Map<string, { date: number; donnees: Reponse }>();
 /** Service en pause (429) jusqu'à cette date. */
@@ -55,10 +55,31 @@ export class TropDeDemandes extends Error {
   }
 }
 
-async function appeler(source: Source, chemin: string): Promise<Reponse> {
-  const attente = (dernierAppel.get(source.nom) ?? 0) + ECART_MIN_MS - Date.now();
-  if (attente > 0) await new Promise((r) => setTimeout(r, attente));
-  dernierAppel.set(source.nom, Date.now());
+/**
+ * File d'attente par service : les appels partent un par un, espacés d'au moins
+ * 1,1 s (la carte, la veille, l'appli Android et les favoris appellent en même temps ;
+ * sans file, deux appels simultanés dépassaient la limite et déclenchaient des 429).
+ */
+const files = new Map<string, Promise<unknown>>();
+function chacunSonTour<T>(source: Source, faire: () => Promise<T>): Promise<T> {
+  const precedent = files.get(source.nom) ?? Promise.resolve();
+  const suivant = precedent.catch(() => {}).then(async () => {
+    const attente = (dernierAppel.get(source.nom) ?? 0) + ECART_MIN_MS - Date.now();
+    if (attente > 0) await new Promise((r) => setTimeout(r, attente));
+    dernierAppel.set(source.nom, Date.now());
+    return faire();
+  });
+  files.set(source.nom, suivant);
+  return suivant;
+}
+
+function appeler(source: Source, chemin: string): Promise<Reponse> {
+  return chacunSonTour(source, () => appelerMaintenant(source, chemin));
+}
+
+async function appelerMaintenant(source: Source, chemin: string): Promise<Reponse> {
+  // En pause depuis la mise en file : inutile d'appeler (un 429 compte aussi dans la limite).
+  if ((enPause.get(source.nom) ?? 0) > Date.now()) throw new TropDeDemandes((enPause.get(source.nom) ?? 0) - Date.now());
   const reponse = await fetch(`${source.base}${chemin}`, {
     signal: AbortSignal.timeout(DELAI_MAX_MS),
     cache: "no-store",

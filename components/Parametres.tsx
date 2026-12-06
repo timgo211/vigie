@@ -4,6 +4,8 @@
 import { useEffect, useState } from "react";
 import { versMinutes, versTexte, type HeureCalme } from "@/lib/calme.ts";
 import type { Theme } from "@/lib/theme.ts";
+import type { ReglageEconomie } from "@/lib/economie.ts";
+import { HAUTEUR_PROCHE, OBJETS_PASSAGES, type ChoixPassages } from "@/lib/choix-passages.ts";
 
 type Props = {
   theme: Theme;
@@ -11,9 +13,13 @@ type Props = {
   /** Heure calme (null = désactivée). */
   calme: HeureCalme | null;
   surCalme: (c: HeureCalme | null) => void;
-  /** Alertes de passage de l'ISS au-dessus de soi. */
-  passages: boolean;
-  surPassages: (p: boolean) => void;
+  /** Alertes de passage (ISS, Hubble, Tiangong) au-dessus de soi. */
+  choixPassages: ChoixPassages;
+  surChoixPassages: (c: ChoixPassages) => void;
+  /** Économie de batterie : réglage choisi et état réel. */
+  economie: ReglageEconomie;
+  economieActive: boolean;
+  surEconomie: (r: ReglageEconomie) => void;
   surFermer: () => void;
 };
 
@@ -31,7 +37,7 @@ const THEMES: [Theme, string][] = [["auto", "Auto (comme le téléphone)"], ["cl
 /** Le fuseau horaire du téléphone, ex. "Europe/Paris". */
 const fuseau = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Paris";
 
-export default function Parametres({ theme, surTheme, calme, surCalme, passages, surPassages, surFermer }: Props) {
+export default function Parametres({ theme, surTheme, calme, surCalme, choixPassages, surChoixPassages, economie, economieActive, surEconomie, surFermer }: Props) {
   const [sources, setSources] = useState<LigneSource[] | null>(null);
   useEffect(() => {
     fetch("/api/etat").then((r) => r.json()).then((d: { sources?: LigneSource[] }) => setSources(d.sources ?? [])).catch(() => setSources([]));
@@ -77,12 +83,36 @@ export default function Parametres({ theme, surTheme, calme, surCalme, passages,
         <p className="autour-note">Vaut pour toutes les alertes : appli ouverte, fermée et appli Android.</p>
       </fieldset>
       <fieldset>
-        <legend>🛰 Passages de l&apos;ISS</legend>
+        <legend>🛰 Passages de l&apos;ISS et de Hubble</legend>
+        <p className="autour-note">Me prévenir quand ils passent au-dessus de moi :</p>
+        {OBJETS_PASSAGES.map((o) => (
+          <label key={o.id} className="ligne-case">
+            <input
+              type="checkbox"
+              checked={choixPassages.objets.includes(o.id)}
+              onChange={(e) => surChoixPassages({
+                ...choixPassages,
+                objets: e.target.checked ? [...choixPassages.objets, o.id] : choixPassages.objets.filter((x) => x !== o.id),
+              })}
+            />
+            {o.nom}
+          </label>
+        ))}
         <label className="ligne-case">
-          <input type="checkbox" checked={passages} onChange={(e) => surPassages(e.target.checked)} />
-          Me prévenir quand l&apos;ISS, la station chinoise ou Hubble passe au-dessus de moi et se voit à l&apos;œil nu
+          <input type="checkbox" checked={choixPassages.tous} onChange={(e) => surChoixPassages({ ...choixPassages, tous: e.target.checked })} />
+          Aussi quand il ne se voit pas à l&apos;œil nu (de jour), s&apos;il passe haut au-dessus de moi (plus de {HAUTEUR_PROCHE}°)
         </label>
-        <p className="autour-note">5 à 10 minutes avant, seulement la nuit quand le satellite est éclairé. Marche appli ouverte, avec la veille (appli fermée) et dans l&apos;appli Android. La liste des prochains passages est dans 🪐 Espace.</p>
+        <p className="autour-note">5 à 10 minutes avant. Sans la dernière case : seulement les passages visibles (nuit chez toi, satellite éclairé). Marche appli ouverte, avec la veille (appli fermée) et dans l&apos;appli Android. La liste des prochains passages est dans 🪐 Espace.</p>
+      </fieldset>
+      <fieldset>
+        <legend>🔋 Économie de batterie {economieActive ? "(active)" : ""}</legend>
+        {([["auto", "Auto (batterie sous 20 % ou économie de données)"], ["oui", "Toujours"], ["non", "Jamais"]] as [ReglageEconomie, string][]).map(([v, nom]) => (
+          <label key={v} className="ligne-case">
+            <input type="radio" name="economie" checked={economie === v} onChange={() => surEconomie(v)} />
+            {nom}
+          </label>
+        ))}
+        <p className="autour-note">Toujours actif : rien n&apos;est rechargé quand Vigie est en arrière-plan ou l&apos;écran éteint, position approximative, vue Espace dessinée seulement quand elle bouge. En mode économie en plus : carte rafraîchie toutes les 15 s au lieu de 5 s, vue Espace moins fluide et moins détaillée.</p>
       </fieldset>
       <fieldset>
         <legend>🩺 État des sources</legend>
