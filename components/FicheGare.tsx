@@ -3,10 +3,15 @@
 // Elle se recharge toute seule chaque minute.
 import { useEffect, useState } from "react";
 import type { Alerte, Depart, Gare } from "@/lib/trains.ts";
+import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
 
 type Props = {
   gare: Gare;
   surFermer: () => void;
+  /** Fiche réduite en petit bandeau (pendant qu'on bouge la carte) ? */
+  replie: boolean;
+  surReduire: () => void;
+  surDeplier: () => void;
 };
 
 type Donnees = { departs: Depart[] | null; alertes: Alerte[] | null };
@@ -16,7 +21,7 @@ function heure(ms: number): string {
   return new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
 }
 
-export default function FicheGare({ gare, surFermer }: Props) {
+export default function FicheGare({ gare, surFermer, replie, surReduire, surDeplier }: Props) {
   const [donnees, setDonnees] = useState<Donnees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -39,9 +44,17 @@ export default function FicheGare({ gare, surFermer }: Props) {
     return () => { actif = false; clearInterval(minuteur); };
   }, [gare.uic]);
 
+  // Fiche réduite (le chargement continue en arrière-plan).
+  if (replie) {
+    const nbAlertes = donnees?.alertes?.length ?? 0;
+    const resume = nbAlertes > 0 ? `${nbAlertes} alerte${nbAlertes > 1 ? "s" : ""} SNCF` : "Gare · départs et alertes";
+    return <FicheRepliee titre={gare.nom} resume={resume} surDeplier={surDeplier} surFermer={surFermer} />;
+  }
+
   return (
     <aside className="fiche fiche-gare" aria-label="Fiche de la gare">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
+      <BoutonReduire surReduire={surReduire} />
       <h2>{gare.nom}</h2>
 
       {erreur && <p className="fiche-note">{erreur}</p>}

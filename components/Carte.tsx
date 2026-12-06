@@ -146,6 +146,8 @@ export default function Carte() {
   // Dernière zone pour laquelle on a chargé les gares (elles ne bougent pas).
   const zoneGaresRef = useRef<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
+  // Fiche réduite en petit bandeau pendant qu'on bouge la carte.
+  const [replie, setReplie] = useState(false);
   const [calques, setCalques] = useState<Calques>({ avions: true, bateaux: true, trains: true });
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
@@ -325,22 +327,29 @@ export default function Carte() {
           paint: peintureTexte,
         });
 
-        // Clic sur un avion ou un bateau : ouvrir sa fiche.
+        // Quand on fait glisser, zoome ou tourne la carte avec le doigt (ou la
+        // souris), la fiche ouverte se réduit pour laisser voir la carte.
+        // (e.originalEvent est absent quand c'est l'appli qui bouge la carte.)
+        carte.on("movestart", (e) => {
+          if ((e as { originalEvent?: Event }).originalEvent) setReplie(true);
+        });
+
+        // Clic sur un avion ou un bateau : ouvrir sa fiche (en grand).
         carte.on("click", "avions", (e) => {
           const hex = e.features?.[0]?.properties?.hex;
-          if (typeof hex === "string") setSelection({ genre: "avion", hex });
+          if (typeof hex === "string") { setSelection({ genre: "avion", hex }); setReplie(false); }
         });
         carte.on("click", "bateaux", (e) => {
           // Si un avion est aussi sous le doigt, l'avion a la priorité.
           if (carte.queryRenderedFeatures(e.point, { layers: ["avions"] }).length) return;
           const mmsi = Number(e.features?.[0]?.properties?.mmsi);
-          if (mmsi) setSelection({ genre: "bateau", mmsi });
+          if (mmsi) { setSelection({ genre: "bateau", mmsi }); setReplie(false); }
         });
         carte.on("click", "gares", (e) => {
           // Avions et bateaux ont la priorité s'ils sont sous le doigt.
           if (carte.queryRenderedFeatures(e.point, { layers: ["avions", "bateaux"] }).length) return;
           const uic = e.features?.[0]?.properties?.uic;
-          if (typeof uic === "string") setSelection({ genre: "gare", uic });
+          if (typeof uic === "string") { setSelection({ genre: "gare", uic }); setReplie(false); }
         });
         for (const calque of ["avions", "bateaux", "gares"]) {
           carte.on("mouseenter", calque, () => (carte.getCanvas().style.cursor = "pointer"));
@@ -690,6 +699,7 @@ export default function Carte() {
   /** Sélectionner un avion ou un bateau trouvé (recherche ou liste) et le montrer. */
   const montrer = useCallback((r: Resultat, zoomer: boolean) => {
     const point = r.genre === "avion" ? r.avion : r.bateau;
+    setReplie(false);
     if (r.genre === "avion") {
       setCalques((c) => ({ ...c, avions: true }));
       setAvions((liste) => [...liste.filter((a) => a.hex !== r.avion.hex), r.avion]);
@@ -767,6 +777,9 @@ export default function Carte() {
           surFermer={() => setSelection(null)}
           favori={favoris.has(idAvion(avionChoisi.hex))}
           surFavori={() => basculerFavori(idAvion(avionChoisi.hex))}
+          replie={replie}
+          surReduire={() => setReplie(true)}
+          surDeplier={() => setReplie(false)}
         />
       )}
       {bateauChoisi && (
@@ -775,9 +788,20 @@ export default function Carte() {
           surFermer={() => setSelection(null)}
           favori={favoris.has(idBateau(bateauChoisi.mmsi))}
           surFavori={() => basculerFavori(idBateau(bateauChoisi.mmsi))}
+          replie={replie}
+          surReduire={() => setReplie(true)}
+          surDeplier={() => setReplie(false)}
         />
       )}
-      {gareChoisie && <FicheGare gare={gareChoisie} surFermer={() => setSelection(null)} />}
+      {gareChoisie && (
+        <FicheGare
+          gare={gareChoisie}
+          surFermer={() => setSelection(null)}
+          replie={replie}
+          surReduire={() => setReplie(true)}
+          surDeplier={() => setReplie(false)}
+        />
+      )}
     </div>
   );
 }

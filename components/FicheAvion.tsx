@@ -5,6 +5,7 @@ import type { Avion } from "@/lib/avions.ts";
 import { distanceKm } from "@/lib/distance.ts";
 import { minutesRestantes, type Aeroport } from "@/lib/vol.ts";
 import type { DetailsVol } from "./Carte";
+import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
 
 type Props = {
   avion: Avion;
@@ -16,6 +17,10 @@ type Props = {
   /** Est-ce un favori ? (étoile pleine) */
   favori: boolean;
   surFavori: () => void;
+  /** Fiche réduite en petit bandeau (pendant qu'on bouge la carte) ? */
+  replie: boolean;
+  surReduire: () => void;
+  surDeplier: () => void;
 };
 
 /** Affiche une valeur, ou un tiret si elle est inconnue. */
@@ -49,7 +54,7 @@ function tendance(vitesseVerticale: number | null): string {
   return "→ en palier";
 }
 
-export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori }: Props) {
+export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier }: Props) {
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
   const infos = vol?.infos ?? null;
   const reste = distanceRestanteKm !== null && avion.altitude !== "sol" ? minutesRestantes(distanceRestanteKm, avion.vitesse) : null;
@@ -64,9 +69,27 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
     if (total > 0) avancement = Math.min(1, Math.max(0, 1 - distanceRestanteKm / total));
   }
 
+  const titre = avion.indicatif || avion.immatriculation || "Indicatif inconnu";
+
+  // Fiche réduite : juste l'essentiel, pour laisser la place à la carte.
+  if (replie) {
+    const route = infos?.depart || infos?.arrivee
+      ? `${infos?.depart?.iata ?? infos?.depart?.icao ?? "?"} → ${infos?.arrivee?.iata ?? infos?.arrivee?.icao ?? "?"} · `
+      : "";
+    return (
+      <FicheRepliee
+        titre={titre}
+        resume={`${route}${altitude} · ${ou(avion.vitesse, " nœuds")}`}
+        surDeplier={surDeplier}
+        surFermer={surFermer}
+      />
+    );
+  }
+
   return (
     <aside className="fiche fiche-avion" aria-label="Fiche de l'avion">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
+      <BoutonReduire surReduire={surReduire} />
       <button
         className={`fiche-etoile ${favori ? "actif" : ""}`}
         onClick={surFavori}
@@ -76,7 +99,7 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
       >
         {favori ? "★" : "☆"}
       </button>
-      <h2>{avion.indicatif || avion.immatriculation || "Indicatif inconnu"}</h2>
+      <h2>{titre}</h2>
       {infos?.compagnie && <p className="fiche-note">{infos.compagnie}</p>}
 
       {infos?.miniature && (
