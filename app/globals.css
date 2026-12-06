@@ -1,0 +1,51 @@
+/* Styles de l'application. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color: #1f2937; }
+
+/* La carte occupe tout l'écran. */
+.carte-page { position: fixed; inset: 0; }
+.carte { width: 100%; height: 100%; }
+
+/* Barre de recherche en haut à gauche. */
+.recherche {
+  position: absolute; top: 12px; left: 12px; right: 12px; max-width: 360px;
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.recherche input {
+  flex: 1; min-width: 0; padding: 10px 12px; font-size: 16px;
+  border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+}
+.recherche button {
+  padding: 10px 14px; font-size: 15px; border: 0; border-radius: 8px;
+  background: #1f2937; color: #fff; cursor: pointer;
+}
+.recherche-message {
+  width: 100%; margin: 0; padding: 8px 12px; background: #fff;
+  border-radius: 8px; font-size: 14px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+}
+
+/* Bandeau d'erreur, en haut au centre. */
+.bandeau-erreur {
+  position: absolute; top: 70px; left: 50%; transform: translateX(-50%);
+  max-width: 90%; padding: 10px 16px; background: #fef2f2; color: #991b1b;
+  border: 1px solid #fecaca; border-radius: 8px; font-size: 14px;
+}
+
+/* Fiche de l'avion : en bas sur mobile, à droite sur grand écran. */
+.fiche {
+  position: absolute; left: 12px; right: 12px; bottom: 40px;
+  padding: 14px 16px; background: #fff; border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.2);
+}
+@media (min-width: 700px) {
+  .fiche { left: auto; right: 12px; top: 12px; bottom: auto; width: 300px; }
+}
+.fiche h2 { margin: 0 0 10px; font-size: 20px; }
+.fiche dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 15px; }
+.fiche dt { color: #6b7280; }
+.fiche dd { margin: 0; font-weight: 600; }
+.fiche-fermer {
+  position: absolute; top: 8px; right: 10px; border: 0; background: none;
+  font-size: 24px; line-height: 1; cursor: pointer; color: #6b7280;
+}
