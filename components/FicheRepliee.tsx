@@ -61,3 +61,17 @@ export function BoutonPartager({ titre, parametres }: { titre: string; parametre
     </button>
   );
 }
+
+/** Les boutons "Vue 3D" (de l'extérieur) et "Cockpit" (à bord) des fiches. */
+export function BoutonsVue({ vue, surVue }: { vue: "3d" | "cockpit" | null; surVue: (v: "3d" | "cockpit") => void }) {
+  return (
+    <div className="boutons-vue">
+      <button type="button" className={`filtre ${vue === "3d" ? "actif" : ""}`} aria-pressed={vue === "3d"} onClick={() => surVue("3d")}>
+        {vue === "3d" ? "Quitter la 3D" : "🏔 Vue 3D"}
+      </button>
+      <button type="button" className={`filtre ${vue === "cockpit" ? "actif" : ""}`} aria-pressed={vue === "cockpit"} onClick={() => surVue("cockpit")}>
+        {vue === "cockpit" ? "Quitter le cockpit" : "🧑‍✈️ Vue cockpit"}
+      </button>
+    </div>
+  );
+}

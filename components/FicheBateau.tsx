@@ -1,7 +1,7 @@
 // La fiche d'un bateau, affichée quand on clique dessus.
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { InfosNavire } from "@/lib/navire.ts";
-import FicheRepliee, { BoutonPartager, BoutonReduire } from "./FicheRepliee";
+import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
 
 type Props = {
   bateau: Bateau;
@@ -13,9 +13,9 @@ type Props = {
   surFavori: () => void;
   /** Fiche réduite en petit bandeau (pendant qu'on bouge la carte) ? */
   replie: boolean;
-  /** Vue 3D (relief, altitude réelle) en cours ? */
-  vue3d?: boolean;
-  surVue3d?: () => void;
+  /** Vue spéciale en cours : 3D de l'extérieur ou cockpit (à bord). */
+  vue?: "3d" | "cockpit" | null;
+  surVue?: (v: "3d" | "cockpit") => void;
   surReduire: () => void;
   surDeplier: () => void;
 };
@@ -36,7 +36,7 @@ function quand(ms: number): string {
   return `${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${heure}`;
 }
 
-export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue3d, surVue3d }: Props) {
+export default function FicheBateau({ bateau, infos, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue }: Props) {
   const titre = bateau.nom ?? "Nom inconnu";
 
   // Fiche réduite : juste l'essentiel, pour laisser la place à la carte.
@@ -123,11 +123,7 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
       <p className="fiche-note fiche-petit">
         Trait plein : trajet réel des dernières 24 h. Destination et heure d'arrivée : annoncées par l'équipage.
       </p>
-      {surVue3d && (
-        <button type="button" className={`filtre bouton-3d ${vue3d ? "actif" : ""}`} onClick={surVue3d}>
-          {vue3d ? "Quitter la vue 3D" : "🏔 Vue 3D (relief)"}
-        </button>
-      )}
+      {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}
     </aside>
   );
 }

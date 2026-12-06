@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import type { Alerte, Depart, Gare } from "@/lib/trains.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import Webcams from "./Webcams";
 
 type Props = {
   gare: Gare;
@@ -96,6 +97,7 @@ export default function FicheGare({ gare, surFermer, replie, surReduire, surDepl
           </table>
         )
       )}
+      <Webcams latitude={gare.latitude} longitude={gare.longitude} />
     </aside>
   );
 }

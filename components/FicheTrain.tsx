@@ -1,7 +1,7 @@
 // La fiche d'un train en mouvement (position estimée à partir des horaires).
 "use client";
 import type { DetailsTrain, Train } from "@/lib/trains-monde.ts";
-import FicheRepliee, { BoutonPartager, BoutonReduire } from "./FicheRepliee";
+import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
 
 type Props = {
   train: Train;
@@ -11,6 +11,9 @@ type Props = {
   replie: boolean;
   surReduire: () => void;
   surDeplier: () => void;
+  /** Vue spéciale en cours : 3D de l'extérieur ou cockpit (à bord). */
+  vue?: "3d" | "cockpit" | null;
+  surVue?: (v: "3d" | "cockpit") => void;
 };
 
 /** "14:05" */
@@ -18,7 +21,7 @@ function heure(ms: number): string {
   return new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function FicheTrain({ train, details, surFermer, replie, surReduire, surDeplier }: Props) {
+export default function FicheTrain({ train, details, surFermer, replie, surReduire, surDeplier, vue, surVue }: Props) {
 
   const retard = train.retardMin > 0 ? `+${train.retardMin} min` : train.tempsReel ? "à l'heure" : "horaire prévu";
 
@@ -79,6 +82,7 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
         Position estimée d&apos;après les horaires{train.tempsReel ? " et les retards en direct" : ""} (source : Transitous).
         Pas un GPS : le train peut être un peu en avance ou en retard sur ce point.
       </p>
+      {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}
     </aside>
   );
 }

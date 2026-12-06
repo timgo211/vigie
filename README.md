@@ -148,3 +148,9 @@ node scripts/donnees-lieux.mjs <dossier>
 - **Statistiques** : gardées sur le téléphone (`vigie-stats`), avions, bateaux et trains passés à moins de 25 km.
 - **Mode « ce que je vois »** (`components/ModeCiel.tsx`, calculs dans `lib/ciel.ts`) : boussole et inclinaison du téléphone, image de l'appareil photo arrière si elle est autorisée.
 - **Widget Android** (`android/.../VigieWidget.java`) : toutes les 30 minutes, ou en touchant ↻, il demande `/api/resume` avec la dernière position connue du téléphone.
+
+## Vue 3D, vue cockpit et webcams
+
+- **Vue 3D** (bouton 🏔 dans la fiche d'un avion, bateau ou train) : carte inclinée, montagnes (relief AWS Terrain Tiles, exagéré ×1,5), ombrage du relief et bâtiments en 3D (à partir du zoom 13). L'avion est dessiné à sa vraie altitude.
+- **Vue cockpit** (bouton 🧑‍✈️) : la caméra se place « à bord », à l'altitude et dans la direction de l'objet, et le suit. C'est une simulation à partir de la position, pas une vraie vidéo.
+- **Webcams en direct** dans les fiches aéroport, port et gare, via [Windy Webcams](https://api.windy.com/webcams) (clé gratuite). Créer la clé sur https://api.windy.com/keys (produit « Webcams API »), puis l'ajouter dans Netlify (Project configuration → Environment variables) sous le nom `WINDY_WEBCAMS_KEY`. Sans clé, la partie webcams reste cachée. Chaque image renvoie vers sa page Windy (obligatoire).

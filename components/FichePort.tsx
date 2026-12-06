@@ -5,6 +5,7 @@ import type { Bateau } from "@/lib/bateaux.ts";
 import { formaterDistance } from "@/lib/distance.ts";
 import { naviresPresDe, nomPays, type Port } from "@/lib/lieux.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import Webcams from "./Webcams";
 
 type Props = {
   port: Port;
@@ -53,6 +54,7 @@ export default function FichePort({ port: p, bateaux, surBateau, surFermer, repl
         </table>
       )}
       <p className="fiche-note fiche-petit">Liste des ports : UN/LOCODE (Nations unies). Position du port à environ 2 km près.</p>
+      <Webcams latitude={p.latitude} longitude={p.longitude} />
     </aside>
   );
 }

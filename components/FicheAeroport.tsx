@@ -5,6 +5,7 @@ import type { Avion } from "@/lib/avions.ts";
 import { formaterDistance } from "@/lib/distance.ts";
 import { avionsPresDe, nomPays, revetementEnClair, type Aeroport } from "@/lib/lieux.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import Webcams from "./Webcams";
 
 type Props = {
   aeroport: Aeroport;
@@ -71,6 +72,7 @@ export default function FicheAeroport({ aeroport: a, avions, surAvion, surFermer
         </table>
       )}
       <p className="fiche-note fiche-petit">Données de l&apos;aéroport : OurAirports (domaine public). Les horaires de vols officiels ne sont pas disponibles gratuitement.</p>
+      <Webcams latitude={a.latitude} longitude={a.longitude} />
     </aside>
   );
 }
