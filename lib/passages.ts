@@ -57,7 +57,7 @@ export function auSoleil(p: { x: number; y: number; z: number }, date: Date): bo
 }
 
 /** Hauteur et azimut (degrés) du satellite vu depuis le lieu, et sa position (km). */
-function vise(sat: Satellite, lat: number, lon: number, date: Date) {
+export function vise(sat: Satellite, lat: number, lon: number, date: Date) {
   const r = propagate(sat.satrec, date);
   if (!r || typeof r.position !== "object" || !r.position) return null;
   const p = r.position;

@@ -1,5 +1,6 @@
 "use client";
 // Mode Spotter : noter ce qu'on a vu (avec photo), et retrouver son carnet.
+import { badges } from "@/lib/badges.ts";
 import { useEffect, useMemo, useState } from "react";
 import { effacerObservation, enregistrerObservation, lireObservations, nouvelId, reduirePhoto, type Observation } from "@/lib/spotter.ts";
 
@@ -82,6 +83,26 @@ export default function Spotter({ courant, moi, surChangement, surVoir, surFerme
             ))}
           </ul>
           {liste && liste.length > 0 && <p className="autour-note">{liste.length} observation(s) · {new Set(liste.map((o) => o.libelle)).size} différentes</p>}
+          {liste && (() => {
+            const b = badges(liste);
+            return (
+              <details className="spotter-badges" open={liste.length === 0 ? undefined : true}>
+                <summary>🏆 Défis et badges ({b.filter((x) => x.obtenu).length}/{b.length})</summary>
+                <ul>
+                  {b.map((x) => (
+                    <li key={x.id} className={x.obtenu ? "obtenu" : ""} title={x.description}>
+                      <span className="badge-emoji">{x.emoji}</span>
+                      <span className="badge-texte">
+                        <strong>{x.nom}</strong>
+                        <small>{x.description}</small>
+                        {!x.obtenu && <progress value={x.progres} max={x.objectif} aria-label={`${x.progres} sur ${x.objectif}`} />}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })()}
         </>
       )}
 

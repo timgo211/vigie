@@ -7,6 +7,7 @@ import type { Train } from "@/lib/trains-monde.ts";
 import { formaterDistance } from "@/lib/distance.ts";
 import { GENRES_AVION, filtresActifs, type FiltresDetail, type GenreAvion } from "@/lib/filtres.ts";
 import type { Zone } from "@/lib/zone.ts";
+import { volSpecial } from "@/lib/vols-speciaux.ts";
 
 /** Les rayons proposés, en kilomètres. */
 export const RAYONS_KM = [10, 25, 50, 100];
@@ -48,6 +49,9 @@ type Props = {
   surEffacerZone: () => void;
   filtresAlertes: FiltresDetail;
   surFiltresAlertes: (f: FiltresDetail) => void;
+  /** Ne prévenir que pour les vols spéciaux (A380, Canadair…) et les favoris. */
+  speciauxSeulement: boolean;
+  surSpeciauxSeulement: (oui: boolean) => void;
 };
 
 /** On n'affiche pas plus de lignes que ça, pour garder la liste lisible. */
@@ -57,7 +61,7 @@ export default function AutourDeMoi({
   rayonKm, surRayon, proches, message, surChoix, surFermer,
   alertes, surAlertes, favorisSeulement, surFavorisSeulement, noteAlertes,
   veille, appli, surVeille, noteVeille, surHistorique, surStats,
-  zone, surDessinerZone, surEffacerZone, filtresAlertes, surFiltresAlertes,
+  zone, surDessinerZone, surEffacerZone, filtresAlertes, surFiltresAlertes, speciauxSeulement, surSpeciauxSeulement,
 }: Props) {
   const nbAvances = (zone ? 1 : 0) + (filtresActifs(filtresAlertes) ? 1 : 0);
   return (
@@ -101,7 +105,14 @@ export default function AutourDeMoi({
             Favoris seulement
           </label>
         )}
+        {alertes && (
+          <label title="A380, Antonov, Beluga, 747, Canadair, Patrouille de France, militaires…">
+            <input type="checkbox" checked={speciauxSeulement} onChange={(e) => surSpeciauxSeulement(e.target.checked)} />
+            ✨ Vols spéciaux seulement
+          </label>
+        )}
       </div>
+      {alertes && <p className="autour-note">✨ Les vols spéciaux (A380, Beluga, Antonov, 747, Canadair, Patrouille de France, militaires) ont toujours leur propre alerte.</p>}
       {noteAlertes && <p className="autour-note">{noteAlertes}</p>}
       {alertes && (
         <div className="autour-alertes">
@@ -173,7 +184,7 @@ export default function AutourDeMoi({
                 <button type="button" onClick={() => surChoix(p)}>
                   <span>
                     {p.genre === "avion"
-                      ? `✈ ${p.avion.indicatif || p.avion.immatriculation || p.avion.hex}`
+                      ? `${volSpecial(p.avion)?.emoji ?? "✈"} ${p.avion.indicatif || p.avion.immatriculation || p.avion.hex}${volSpecial(p.avion) ? ` · ${volSpecial(p.avion)!.nom}` : ""}`
                       : p.genre === "bateau"
                         ? `⛴ ${p.bateau.nom ?? p.bateau.mmsi}`
                         : `🚆 ${p.train.nom}`}
