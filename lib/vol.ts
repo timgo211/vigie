@@ -1,9 +1,8 @@
 // Le "vol" d'un avion : d'où il vient, où il va, et le trajet déjà fait.
 //
-// Sources gratuites :
-//  - adsbdb.com : compagnie, aéroports de départ et d'arrivée (d'après
-//    l'indicatif du vol), modèle exact, propriétaire, photo (airport-data.com).
-//  - adsb.lol : les positions de l'avion depuis son décollage (licence ODbL).
+// Source gratuite : adsbdb.com (compagnie, aéroports de départ et d'arrivée
+// d'après l'indicatif du vol, modèle exact, propriétaire, photo d'airport-data.com).
+// Le trajet "fait" vient des positions reçues pendant qu'on regarde la carte.
 //
 // Le trajet "à venir" n'est PAS le vrai plan de vol (il n'est pas public
 // gratuitement) : c'est la route la plus courte jusqu'à l'aéroport d'arrivée.
@@ -66,25 +65,38 @@ export function convertirAdsbdb(reponse: unknown): InfosVol {
   };
 }
 
+/** Les positions déjà vues de chaque avion, pour dessiner le trajet fait. */
+export type Historique = Map<string, { points: [number, number][]; vu: number }>;
+
+/** Pas plus de points par avion (à 5 s d'intervalle : environ 2 heures). */
+export const POINTS_MAX = 1500;
+/** Un avion pas revu depuis ce temps est oublié (sorti de la carte, atterri…). */
+export const OUBLI_HISTORIQUE_MS = 15 * 60_000;
+
 /**
- * Lit une "trace" d'adsb.lol et renvoie le trajet de l'étape en cours,
- * en [longitude, latitude]. Chaque point de la trace est un tableau :
- * [secondes, latitude, longitude, altitude, vitesse, cap, drapeaux, ...].
- * Le drapeau 2 marque le début d'une nouvelle étape (après un atterrissage
- * ou une longue coupure) : on ne garde que la dernière.
+ * Ajoute les positions reçues à l'historique (modifié sur place).
+ * Le trajet "fait" que Vigie dessine commence donc au moment où l'avion
+ * est apparu sur la carte : le trajet complet depuis le décollage n'est
+ * pas disponible gratuitement.
  */
-export function convertirTrace(reponse: unknown): [number, number][] {
-  const trace = (reponse as { trace?: unknown[] } | null)?.trace;
-  if (!Array.isArray(trace)) return [];
-  let debut = 0;
-  trace.forEach((p, i) => {
-    if (Array.isArray(p) && typeof p[6] === "number" && (p[6] & 2) !== 0) debut = i;
-  });
-  const points: [number, number][] = [];
-  for (const p of trace.slice(debut)) {
-    if (Array.isArray(p) && typeof p[1] === "number" && typeof p[2] === "number") points.push([p[2], p[1]]);
+export function ajouterPositions(
+  historique: Historique,
+  avions: { hex: string; latitude: number; longitude: number }[],
+  maintenant: number,
+): void {
+  for (const a of avions) {
+    const entree = historique.get(a.hex) ?? { points: [], vu: maintenant };
+    const dernier = entree.points.at(-1);
+    if (!dernier || dernier[0] !== a.longitude || dernier[1] !== a.latitude) {
+      entree.points.push([a.longitude, a.latitude]);
+      if (entree.points.length > POINTS_MAX) entree.points.shift();
+    }
+    entree.vu = maintenant;
+    historique.set(a.hex, entree);
   }
-  return points;
+  for (const [hex, entree] of historique) {
+    if (maintenant - entree.vu > OUBLI_HISTORIQUE_MS) historique.delete(hex);
+  }
 }
 
 const enRad = (d: number) => (d * Math.PI) / 180;

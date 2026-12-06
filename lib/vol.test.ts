@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertirAdsbdb, convertirTrace, minutesRestantes, orthodromie } from "./vol.ts";
+import { ajouterPositions, convertirAdsbdb, minutesRestantes, OUBLI_HISTORIQUE_MS, orthodromie, type Historique } from "./vol.ts";
 import { distanceKm } from "./distance.ts";
 
 test("convertirAdsbdb lit compagnie, aéroports et photo", () => {
@@ -27,16 +27,15 @@ test("convertirAdsbdb supporte une réponse « inconnu »", () => {
   assert.equal(infos.modele, null);
 });
 
-test("convertirTrace garde seulement la dernière étape", () => {
-  const points = convertirTrace({
-    trace: [
-      [0, 48.0, 2.0, 1000, 100, 0, 0],
-      [10, 48.1, 2.1, 1000, 100, 0, 0],
-      [3600, 49.0, 3.0, 500, 100, 0, 2], // nouvelle étape
-      [3610, 49.1, 3.1, 800, 100, 0, 0],
-    ],
-  });
-  assert.deepEqual(points, [[3.0, 49.0], [3.1, 49.1]]);
+test("ajouterPositions garde les positions et oublie les avions disparus", () => {
+  const h: Historique = new Map();
+  ajouterPositions(h, [{ hex: "a", latitude: 48, longitude: 2 }], 0);
+  ajouterPositions(h, [{ hex: "a", latitude: 48, longitude: 2 }], 5_000); // même position : pas de doublon
+  ajouterPositions(h, [{ hex: "a", latitude: 48.1, longitude: 2.1 }, { hex: "b", latitude: 1, longitude: 1 }], 10_000);
+  assert.deepEqual(h.get("a")?.points, [[2, 48], [2.1, 48.1]]);
+  ajouterPositions(h, [{ hex: "b", latitude: 1.1, longitude: 1 }], 10_000 + OUBLI_HISTORIQUE_MS + 1);
+  assert.equal(h.has("a"), false);
+  assert.equal(h.get("b")?.points.length, 2);
 });
 
 test("orthodromie part du départ et finit à l'arrivée", () => {

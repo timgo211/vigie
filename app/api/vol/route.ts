@@ -1,23 +1,21 @@
-// Route serveur : /api/vol?hex=39bc43&indicatif=AFR1234
-// Renvoie les détails d'un avion (compagnie, départ, arrivée, photo…)
-// et le trajet déjà parcouru depuis le décollage.
+// Route serveur : /api/vol?hex=3965ab&indicatif=AFR651
+// Renvoie les détails d'un avion : compagnie, départ, arrivée, modèle,
+// propriétaire, photo (source : adsbdb.com, gratuit).
+// Le trajet déjà fait est construit dans l'appli, à partir des positions
+// reçues pendant qu'on regarde la carte (voir components/Carte.tsx).
 import { NextResponse } from "next/server";
 import { nettoyerIndicatif } from "@/lib/avions.ts";
-import { convertirAdsbdb, convertirTrace, type InfosVol } from "@/lib/vol.ts";
+import { convertirAdsbdb, type InfosVol } from "@/lib/vol.ts";
 
 export const dynamic = "force-dynamic";
 
 const API_ADSBDB = process.env.ADSBDB_API_URL ?? "https://api.adsbdb.com";
-const API_TRACES = process.env.ADSB_TRACES_URL ?? "https://adsb.lol";
 const MODE_DEMO = process.env.ADSB_DEMO === "1";
 const DELAI_MAX_MS = 8_000;
 /** Les infos d'un vol changent rarement : on les garde 1 heure. */
 const CACHE_INFOS_MS = 60 * 60_000;
-/** Le trajet s'allonge : on le garde 20 secondes. */
-const CACHE_TRACE_MS = 20_000;
 
 const cacheInfos = new Map<string, { date: number; infos: InfosVol }>();
-const cacheTrace = new Map<string, { date: number; trace: [number, number][] }>();
 
 async function lireJSON(adresse: string) {
   const reponse = await fetch(adresse, { signal: AbortSignal.timeout(DELAI_MAX_MS), cache: "no-store" });
@@ -43,16 +41,6 @@ async function infosDuVol(hex: string, indicatif: string): Promise<InfosVol> {
   return infos;
 }
 
-async function trajetFait(hex: string): Promise<[number, number][]> {
-  const enCache = cacheTrace.get(hex);
-  if (enCache && Date.now() - enCache.date < CACHE_TRACE_MS) return enCache.trace;
-  // Les traces sont rangées par les 2 derniers caractères du code de l'avion.
-  const trace = convertirTrace(await lireJSON(`${API_TRACES}/data/traces/${hex.slice(-2)}/trace_full_${hex}.json`));
-  cacheTrace.set(hex, { date: Date.now(), trace });
-  if (cacheTrace.size > 500) cacheTrace.clear();
-  return trace;
-}
-
 export async function GET(requete: Request) {
   const params = new URL(requete.url).searchParams;
   const hex = (params.get("hex") ?? "").toLowerCase();
@@ -62,12 +50,12 @@ export async function GET(requete: Request) {
   }
   if (MODE_DEMO) {
     const { volExemple } = await import("@/lib/exemple-vol.ts");
-    return NextResponse.json(volExemple(hex));
+    return NextResponse.json({ infos: volExemple() });
   }
-  // Chaque partie peut échouer seule : on renvoie ce qu'on a.
-  const [infos, trace] = await Promise.all([
-    infosDuVol(hex, indicatif).catch((e) => { console.error("adsbdb :", e); return null; }),
-    trajetFait(hex).catch((e) => { console.error("Trace :", e); return []; }),
-  ]);
-  return NextResponse.json({ infos, trace });
+  try {
+    return NextResponse.json({ infos: await infosDuVol(hex, indicatif) });
+  } catch (e) {
+    console.error("adsbdb :", e);
+    return NextResponse.json({ erreur: "Détails du vol indisponibles." }, { status: 502 });
+  }
 }
