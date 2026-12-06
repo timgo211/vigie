@@ -36,6 +36,8 @@ type Props = {
   appli: boolean;
   surVeille: () => void;
   noteVeille: string | null;
+  /** Ouvre l'historique des alertes reçues. */
+  surHistorique: () => void;
 };
 
 /** On n'affiche pas plus de lignes que ça, pour garder la liste lisible. */
@@ -44,7 +46,7 @@ const LIGNES_MAX = 30;
 export default function AutourDeMoi({
   rayonKm, surRayon, proches, message, surChoix, surFermer,
   alertes, surAlertes, favorisSeulement, surFavorisSeulement, noteAlertes,
-  veille, appli, surVeille, noteVeille,
+  veille, appli, surVeille, noteVeille, surHistorique,
 }: Props) {
   return (
     <section className="autour" aria-label="Autour de moi">
@@ -75,6 +77,7 @@ export default function AutourDeMoi({
         >
           🔔 {alertes ? "Alertes activées" : "M'alerter"}
         </button>
+        <button type="button" className="filtre" onClick={surHistorique}>🕘 Historique</button>
         {alertes && (
           <label>
             <input

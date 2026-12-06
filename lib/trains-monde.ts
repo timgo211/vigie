@@ -31,7 +31,32 @@ export type SegmentTrain = {
 };
 
 /** Un train à sa position estimée maintenant. */
-export type Train = Omit<SegmentTrain, "trace"> & { latitude: number; longitude: number; cap: number };
+export type Train = Omit<SegmentTrain, "trace"> & {
+  latitude: number; longitude: number; cap: number;
+  /** Vitesse moyenne ESTIMÉE sur le tronçon en cours, en km/h (null si incalculable). */
+  vitesseKmh: number | null;
+};
+
+/** Longueur d'un tracé, en kilomètres. */
+export function longueurTrace(trace: [number, number][]): number {
+  let total = 0;
+  for (let i = 1; i < trace.length; i++) {
+    total += distanceKm({ longitude: trace[i - 1][0], latitude: trace[i - 1][1] }, { longitude: trace[i][0], latitude: trace[i][1] });
+  }
+  return total;
+}
+
+/**
+ * Vitesse moyenne entre deux arrêts : longueur de la voie ÷ temps de trajet.
+ * Les arrêts eux-mêmes ne comptent pas (le tronçon va d'un départ à l'arrivée suivante).
+ */
+export function vitesseMoyenne(trace: [number, number][], depart: number, arrivee: number): number | null {
+  const heures = (arrivee - depart) / 3_600_000;
+  if (!(heures > 0) || trace.length < 2) return null;
+  const v = longueurTrace(trace) / heures;
+  // Au-delà de 600 km/h, les horaires ou le tracé sont faux : on n'affiche rien.
+  return v > 0 && v < 600 ? Math.round(v) : null;
+}
 
 /** Les modes Transitous qui sont des trains (pas les bus, trams, métros). */
 const GENRES: Record<string, string> = {
@@ -135,7 +160,7 @@ export function trainsMaintenant(segments: SegmentTrain[], maintenant: number): 
     if (maintenant < s.depart || maintenant > s.arrivee || trains.has(s.id)) continue;
     const { trace, ...reste } = s;
     const position = pointSurTrace(trace, (maintenant - s.depart) / (s.arrivee - s.depart));
-    trains.set(s.id, { ...reste, ...position });
+    trains.set(s.id, { ...reste, ...position, vitesseKmh: vitesseMoyenne(trace, s.depart, s.arrivee) });
   }
   return [...trains.values()];
 }

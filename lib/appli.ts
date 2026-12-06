@@ -6,6 +6,7 @@
 // téléphone, et au plus une fois par minute on demande au serveur ce qui vient
 // d'entrer dans le rayon. Les alertes sont des notifications de l'appli
 // elle-même : pas besoin du navigateur, ni de compte Google/Firebase.
+import { ajouterHistorique } from "./historique.ts";
 import { Capacitor, CapacitorHttp, registerPlugin } from "@capacitor/core";
 import type { BackgroundGeolocationPlugin } from "@capacitor-community/background-geolocation";
 import { ecrire, lire } from "./memoire-appareil.ts";
@@ -71,6 +72,7 @@ async function tour(latitude: number, longitude: number) {
     const { messages, vus } = reponse.data as { messages: MessageAlerte[]; vus: Record<string, number> };
     ecrire(CLE_VUS, vus);
     for (const m of messages) await notifierAppli(m.titre, m.corps);
+    ajouterHistorique(messages);
   } catch (e) {
     console.error("Surveillance :", e);
   }

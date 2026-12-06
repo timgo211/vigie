@@ -12,9 +12,13 @@ type Props = {
   surChangement: (calques: Calques) => void;
   autourActif: boolean;
   surAutour: () => void;
+  /** Ouvre le panneau des filtres détaillés (compagnie, types…). */
+  surFiltresPlus: () => void;
+  /** Un filtre détaillé est-il actif ? (le bouton est alors mis en avant) */
+  filtresPlusActifs: boolean;
 };
 
-export default function Filtres({ calques, surChangement, autourActif, surAutour }: Props) {
+export default function Filtres({ calques, surChangement, autourActif, surAutour, surFiltresPlus, filtresPlusActifs }: Props) {
   const bouton = (cle: keyof Calques, libelle: string) => (
     <button
       type="button"
@@ -38,6 +42,13 @@ export default function Filtres({ calques, surChangement, autourActif, surAutour
         onClick={surAutour}
       >
         Autour de moi
+      </button>
+      <button
+        type="button"
+        className={`filtre ${filtresPlusActifs ? "filtre-plus-actif" : ""}`}
+        onClick={surFiltresPlus}
+      >
+        {filtresPlusActifs ? "⚙ Filtres (actifs)" : "⚙ Filtres"}
       </button>
       <Installer />
     </div>

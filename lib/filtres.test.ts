@@ -1,0 +1,33 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { filtrerAvions, filtrerBateaux, filtrerTrains, filtresActifs, lireFiltres, SANS_FILTRE, valeursDistinctes } from "./filtres.ts";
+import type { Avion } from "./avions.ts";
+import type { Bateau } from "./bateaux.ts";
+import type { Train } from "./trains-monde.ts";
+
+const avion = (indicatif: string, type: string | null, categorie?: string, militaire?: boolean) =>
+  ({ hex: indicatif, indicatif, type, plus: { categorie, militaire } }) as unknown as Avion;
+
+test("filtre par compagnie, type d'appareil et genre", () => {
+  const liste = [avion("AFR123", "A320", "A3"), avion("EZY45", "A319", "A3"), avion("FGABC", "C172", "A1"), avion("CTM01", "A400", "A5", true)];
+  assert.deepEqual(filtrerAvions(liste, { ...SANS_FILTRE, compagnie: "afr" }).map((a) => a.indicatif), ["AFR123"]);
+  assert.deepEqual(filtrerAvions(liste, { ...SANS_FILTRE, typeAvion: "a3" }).map((a) => a.indicatif), ["AFR123", "EZY45"]);
+  assert.deepEqual(filtrerAvions(liste, { ...SANS_FILTRE, genreAvion: "leger" }).map((a) => a.indicatif), ["FGABC"]);
+  assert.deepEqual(filtrerAvions(liste, { ...SANS_FILTRE, genreAvion: "militaire" }).map((a) => a.indicatif), ["CTM01"]);
+  assert.equal(filtrerAvions(liste, SANS_FILTRE), liste);
+});
+
+test("filtre bateaux et trains par type", () => {
+  const bateaux = [{ mmsi: 1, type: "Cargo" }, { mmsi: 2, type: "Pêche" }] as Bateau[];
+  assert.deepEqual(filtrerBateaux(bateaux, { ...SANS_FILTRE, typeBateau: "Pêche" }).map((b) => b.mmsi), [2]);
+  const trains = [{ id: "a", genre: "Grande vitesse" }, { id: "b", genre: "Régional" }] as Train[];
+  assert.deepEqual(filtrerTrains(trains, { ...SANS_FILTRE, typeTrain: "Régional" }).map((t) => t.id), ["b"]);
+});
+
+test("lireFiltres nettoie, filtresActifs détecte, valeursDistinctes trie", () => {
+  assert.deepEqual(lireFiltres(null), SANS_FILTRE);
+  assert.equal(lireFiltres({ genreAvion: "fusée" }).genreAvion, "tous");
+  assert.equal(filtresActifs(SANS_FILTRE), false);
+  assert.equal(filtresActifs({ ...SANS_FILTRE, typeTrain: "Régional" }), true);
+  assert.deepEqual(valeursDistinctes(["Pêche", null, "Cargo", "Pêche"]), ["Cargo", "Pêche"]);
+});

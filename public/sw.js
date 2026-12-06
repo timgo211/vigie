@@ -9,7 +9,10 @@
 // elles doivent toujours être fraîches.
 
 // Changer ce nom quand on modifie la page hors ligne, pour la recharger.
-const CACHE = "vigie-v2";
+const CACHE = "vigie-v3";
+// Historique des alertes reçues appli fermée (lu par lib/historique.ts).
+const CACHE_HISTORIQUE = "vigie-historique";
+const ADRESSE_HISTORIQUE = "/historique-push.json";
 const FICHIERS = ["/hors-ligne.html", "/icone-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -23,7 +26,7 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((noms) => Promise.all(noms.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+      .then((noms) => Promise.all(noms.filter((n) => n !== CACHE && n !== CACHE_HISTORIQUE).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
@@ -48,13 +51,31 @@ self.addEventListener("push", (e) => {
     // Message illisible : on garde le texte par défaut.
   }
   e.waitUntil(
-    self.registration.showNotification(message.titre, {
-      body: message.corps,
-      tag: message.etiquette,
-      icon: "/icone-192.png",
-    }),
+    Promise.all([
+      self.registration.showNotification(message.titre, {
+        body: message.corps,
+        tag: message.etiquette,
+        icon: "/icone-192.png",
+      }),
+      noterDansHistorique(message.titre, message.corps),
+    ]),
   );
 });
+
+// Ajoute l'alerte à l'historique (50 dernières), sans jamais bloquer la notification.
+async function noterDansHistorique(titre, corps) {
+  try {
+    const cache = await caches.open(CACHE_HISTORIQUE);
+    const ancienne = await cache.match(ADRESSE_HISTORIQUE);
+    const liste = ancienne ? await ancienne.json() : [];
+    liste.unshift({ titre, corps, date: Date.now() });
+    await cache.put(ADRESSE_HISTORIQUE, new Response(JSON.stringify(liste.slice(0, 50)), {
+      headers: { "Content-Type": "application/json" },
+    }));
+  } catch {
+    // Pas grave : l'historique sera simplement incomplet.
+  }
+}
 
 // Toucher une notification : rouvrir (ou ramener devant) l'onglet de Vigie.
 self.addEventListener("notificationclick", (e) => {

@@ -13,11 +13,15 @@ import { autourDe, cercle, distanceKm, type Point } from "@/lib/distance.ts";
 import { ajouterPositions, orthodromie, routeCoherente, type Historique, type InfosVol } from "@/lib/vol.ts";
 import type { InfosNavire, TraceNavire } from "@/lib/navire.ts";
 import { couperTrace, trainsMaintenant, type DetailsTrain, type SegmentTrain, type Train } from "@/lib/trains-monde.ts";
+import { ajouterHistorique } from "@/lib/historique.ts";
 import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
+import FiltresPlus from "./FiltresPlus";
+import HistoriqueAlertes from "./Historique";
+import { filtrerAvions, filtrerBateaux, filtrerTrains, filtresActifs, lireFiltres, SANS_FILTRE, valeursDistinctes, type FiltresDetail } from "@/lib/filtres.ts";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
 import FicheGare from "./FicheGare";
@@ -31,6 +35,12 @@ const INTERVALLE_MS = 5_000;
 const CENTRE_FRANCE: [number, number] = [2.5, 46.6];
 const STYLE_CARTE =
   process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
+/** Le fond de carte sombre d'OpenFreeMap, quand le téléphone est en mode sombre. */
+const STYLE_CARTE_SOMBRE =
+  process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/dark";
+
+/** true si le téléphone (ou l'ordinateur) est réglé en mode sombre. */
+const modeSombre = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
 
 /** Les gares ne s'affichent qu'à partir de ce zoom (sinon il y en a trop). */
 const ZOOM_MIN_GARES = 8;
@@ -175,6 +185,10 @@ export default function Carte() {
   // Fiche réduite en petit bandeau pendant qu'on bouge la carte.
   const [replie, setReplie] = useState(false);
   const [calques, setCalques] = useState<Calques>({ avions: true, bateaux: true, trains: true });
+  // Filtres détaillés (compagnie, types…), retenus sur l'appareil.
+  const [filtres, setFiltres] = useState<FiltresDetail>(SANS_FILTRE);
+  const [filtresOuvert, setFiltresOuvert] = useState(false);
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
@@ -205,6 +219,14 @@ export default function Carte() {
   const calquesRef = useRef(calques);
   calquesRef.current = calques;
 
+  // 0. Le téléphone passe en mode sombre (ou clair) : on recharge pour changer le fond de carte.
+  useEffect(() => {
+    const requete = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const changer = () => window.location.reload();
+    requete?.addEventListener("change", changer);
+    return () => requete?.removeEventListener("change", changer);
+  }, []);
+
   // 1. Créer la carte une seule fois, au premier affichage.
   useEffect(() => {
     let annule = false;
@@ -216,7 +238,7 @@ export default function Carte() {
 
       const carte = new maplibregl.Map({
         container: conteneur.current,
-        style: STYLE_CARTE,
+        style: modeSombre() ? STYLE_CARTE_SOMBRE : STYLE_CARTE,
         center: CENTRE_FRANCE,
         zoom: 5,
         attributionControl: false,
@@ -274,7 +296,11 @@ export default function Carte() {
           "text-offset": [0, 1.4],
           "text-optional": true,
         });
-        const peintureTexte = { "text-color": "#1f2937", "text-halo-color": "#ffffff", "text-halo-width": 1.5 };
+        // Texte lisible sur le fond clair comme sur le fond sombre.
+        const sombre = modeSombre();
+        const peintureTexte = sombre
+          ? { "text-color": "#f3f4f6", "text-halo-color": "#111827", "text-halo-width": 1.5 }
+          : { "text-color": "#1f2937", "text-halo-color": "#ffffff", "text-halo-width": 1.5 };
 
         // Le cercle "autour de moi" et le point bleu de l'utilisateur, sous tout le reste.
         carte.addSource("autour", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -522,20 +548,30 @@ export default function Carte() {
     };
   }, [carteChargee, rafraichir]);
 
+  // 2 ter. Les filtres détaillés : ce qu'on montre vraiment.
+  const avionsVisibles = useMemo(() => filtrerAvions(avions, filtres), [avions, filtres]);
+  const bateauxVisibles = useMemo(() => filtrerBateaux(bateaux, filtres), [bateaux, filtres]);
+  const trainsVisibles = useMemo(() => filtrerTrains(trains, filtres), [trains, filtres]);
+  /** Change les filtres détaillés et les retient sur l'appareil. */
+  const changerFiltres = useCallback((f: FiltresDetail) => {
+    setFiltres(f);
+    ecrire("vigie-filtres", f);
+  }, []);
+
   // 3. Mettre à jour les points sur la carte (sans la recréer : pas de clignotement).
   useEffect(() => {
-    (carteRef.current?.getSource("avions") as GeoJSONSource | undefined)?.setData(avionsVersGeoJSON(avions));
-  }, [avions, carteChargee]);
+    (carteRef.current?.getSource("avions") as GeoJSONSource | undefined)?.setData(avionsVersGeoJSON(avionsVisibles));
+  }, [avionsVisibles, carteChargee]);
   useEffect(() => {
-    (carteRef.current?.getSource("bateaux") as GeoJSONSource | undefined)?.setData(bateauxVersGeoJSON(bateaux));
-  }, [bateaux, carteChargee]);
+    (carteRef.current?.getSource("bateaux") as GeoJSONSource | undefined)?.setData(bateauxVersGeoJSON(bateauxVisibles));
+  }, [bateauxVisibles, carteChargee]);
   useEffect(() => {
     (carteRef.current?.getSource("gares") as GeoJSONSource | undefined)?.setData(garesVersGeoJSON(gares));
   }, [gares, carteChargee]);
 
   useEffect(() => {
-    (carteRef.current?.getSource("trains") as GeoJSONSource | undefined)?.setData(trainsVersGeoJSON(trains));
-  }, [trains, carteChargee]);
+    (carteRef.current?.getSource("trains") as GeoJSONSource | undefined)?.setData(trainsVersGeoJSON(trainsVisibles));
+  }, [trainsVisibles, carteChargee]);
 
   // 3 bis. Charger les détails du vol de l'avion choisi.
   const hexChoisi = selection?.genre === "avion" ? selection.hex : null;
@@ -723,22 +759,23 @@ export default function Carte() {
   const proches = useMemo<Proche[]>(() => {
     if (!autourActif || !maPosition) return [];
     const liste: Proche[] = [
-      ...(calques.avions ? autourDe(avions, maPosition, rayonKm) : []).map(
+      ...(calques.avions ? autourDe(avionsVisibles, maPosition, rayonKm) : []).map(
         (a) => ({ genre: "avion" as const, avion: a, distance: a.distance }),
       ),
-      ...(calques.bateaux ? autourDe(bateaux, maPosition, rayonKm) : []).map(
+      ...(calques.bateaux ? autourDe(bateauxVisibles, maPosition, rayonKm) : []).map(
         (b) => ({ genre: "bateau" as const, bateau: b, distance: b.distance }),
       ),
-      ...(calques.trains ? autourDe(trains, maPosition, rayonKm) : []).map(
+      ...(calques.trains ? autourDe(trainsVisibles, maPosition, rayonKm) : []).map(
         (t) => ({ genre: "train" as const, train: t, distance: t.distance }),
       ),
     ];
     return liste.sort((x, y) => x.distance - y.distance);
-  }, [autourActif, maPosition, rayonKm, avions, bateaux, trains, calques]);
+  }, [autourActif, maPosition, rayonKm, avionsVisibles, bateauxVisibles, trainsVisibles, calques]);
 
   // 7. Réglages retenus sur l'appareil : les relire au démarrage…
   useEffect(() => {
     setFavoris(new Set(lire<string[]>("vigie-favoris", [])));
+    setFiltres(lireFiltres(lire<unknown>("vigie-filtres", null)));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
     setVeille(lire("vigie-veille", null));
     // Dans l'appli Android : reprendre la surveillance si elle était active.
@@ -878,6 +915,7 @@ export default function Carte() {
     if (messages.length === 0) return;
 
     for (const m of messages) notifier(m.titre, m.corps, m.favori ? m.titre : "vigie-rayon");
+    ajouterHistorique(messages);
     navigator.vibrate?.(messages.some((m) => m.favori) ? [200, 100, 200] : 150);
     const nouveauxBandeaux = messages.map((m) => ({ ...m, cle: Math.random() }));
     setBandeaux((b) => [...b, ...nouveauxBandeaux].slice(-3));
@@ -925,6 +963,8 @@ export default function Carte() {
           surChangement={setCalques}
           autourActif={autourActif}
           surAutour={basculerAutour}
+          surFiltresPlus={() => { setHistoriqueOuvert(false); setFiltresOuvert((o) => !o); }}
+          filtresPlusActifs={filtresActifs(filtres)}
         />
       </div>
       {messages.length > 0 && (
@@ -946,6 +986,7 @@ export default function Carte() {
             carteRef.current?.easeTo({ center: [p.train.longitude, p.train.latitude] });
           }}
           surFermer={() => setAutourActif(false)}
+          surHistorique={() => { setFiltresOuvert(false); setHistoriqueOuvert(true); }}
           alertes={alertes}
           surAlertes={basculerAlertes}
           favorisSeulement={favorisSeulement}
@@ -985,6 +1026,16 @@ export default function Carte() {
           surDeplier={() => setReplie(false)}
         />
       )}
+      {filtresOuvert && (
+        <FiltresPlus
+          filtres={filtres}
+          surChangement={changerFiltres}
+          typesBateaux={valeursDistinctes(bateaux.map((b) => b.type))}
+          typesTrains={valeursDistinctes(trains.map((t) => t.genre))}
+          surFermer={() => setFiltresOuvert(false)}
+        />
+      )}
+      {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (
         <FicheBateau
           bateau={bateauChoisi}
