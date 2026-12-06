@@ -123,7 +123,11 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
         <a className="vol-photo" href={infos.photo ?? infos.miniature} target="_blank" rel="noreferrer">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={infos.miniature} alt={`Photo de ${avion.immatriculation ?? "l'avion"}`} loading="lazy" />
-          <span>Photo : airport-data.com</span>
+          <span>
+            {infos.sourcePhoto === "planespotters"
+              ? `© ${infos.photographe ?? "photographe"} · Planespotters.net`
+              : "Photo : airport-data.com"}
+          </span>
         </a>
       )}
 
@@ -179,7 +183,7 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
         <p className="fiche-note">Départ et arrivée inconnus pour ce vol.</p>
       )}
       {(infos?.arrivee || infos?.depart) && (
-        <p className="fiche-note fiche-petit">Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
+        <p className="fiche-note fiche-petit">Route : {infos?.sourceRoute === "adsb.lol" ? "base de routes adsb.lol" : "adsbdb.com"}. Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
       )}
       </Onglets>
       {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}

@@ -775,7 +775,7 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: true,
-          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", '<a href="https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain" target="_blank" rel="noreferrer">Bus et tram GPS : TaM Montpellier</a> (ODbL)', "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
+          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", '<a href="https://www.digitraffic.fi/en/" target="_blank" rel="noreferrer">Fintraffic / digitraffic.fi</a> (CC BY 4.0)', '<a href="https://globalfishingwatch.org" target="_blank" rel="noreferrer">Escales : Global Fishing Watch</a>', '<a href="https://www.planespotters.net" target="_blank" rel="noreferrer">Photos : Planespotters.net</a>', "Routes : adsb.lol", '<a href="https://aviationweather.gov" target="_blank" rel="noreferrer">METAR : aviationweather.gov</a>', "Trains : SNCF, licence ODbL", '<a href="https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain" target="_blank" rel="noreferrer">Bus et tram GPS : TaM Montpellier</a> (ODbL)', "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">Radar : RainViewer</a>', '<a href="https://open-meteo.com" target="_blank" rel="noreferrer">Vent : Open-Meteo</a>', "Relief : Terrain Tiles (AWS, Mapzen)", '<a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">Satellite : EOxCloudless 2025</a> by EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées 2025)', '<a href="https://www.windy.com/webcams" target="_blank" rel="noreferrer">Webcams : Windy.com</a>', '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
         "bottom-left",
       );
@@ -1269,12 +1269,19 @@ export default function Carte() {
   // 3 bis. Charger les détails du vol de l'avion choisi.
   const hexChoisi = selection?.genre === "avion" ? selection.hex : null;
   const indicatifChoisi = hexChoisi ? (avions.find((a) => a.hex === hexChoisi)?.indicatif ?? "") : "";
+  // Dernière liste d'avions (lue sans relancer le chargement des détails à chaque tour).
+  const avionsRef = useRef(avions);
+  avionsRef.current = avions;
   useEffect(() => {
     setVol(null);
     if (!hexChoisi) return;
     let actif = true;
     const charger = () =>
-      chargerJSON(`/api/vol?hex=${hexChoisi}&indicatif=${encodeURIComponent(indicatifChoisi)}`)
+      chargerJSON(`/api/vol?hex=${hexChoisi}&indicatif=${encodeURIComponent(indicatifChoisi)}${(() => {
+        // La position aide à vérifier la route (base d'adsb.lol).
+        const a = avionsRef.current.find((x) => x.hex === hexChoisi);
+        return a ? `&lat=${a.latitude.toFixed(2)}&lon=${a.longitude.toFixed(2)}` : "";
+      })()}`)
         .then((d: DetailsVol) => { if (actif) setVol(d); })
         .catch(() => {}); // Pas de détails : la fiche garde les infos de base.
     charger();

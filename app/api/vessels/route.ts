@@ -10,6 +10,8 @@ import { NextResponse } from "next/server";
 import { bateauxDansZone, chercherBateaux, lireZone } from "@/lib/bateaux.ts";
 import { bateauxExemple } from "@/lib/exemple-bateaux.ts";
 import { convertirOpenWaters, limiterZone } from "@/lib/openwaters.ts";
+import { fusionnerBateaux } from "@/lib/digitraffic.ts";
+import { bateauxDigitraffic } from "@/lib/sources-digitraffic.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -73,10 +75,15 @@ export async function GET(requete: Request) {
     chemin = `/v1/vessels?bbox=${a(z.latMin)},${a(z.lonMin)},${a(z.latMax)},${a(z.lonMax)}`;
   }
 
+  // En Finlande, Digitraffic complète Open Waters (en parallèle ; [] ailleurs).
+  const enPlus = recherche === null ? bateauxDigitraffic(zone!) : Promise.resolve([]);
   try {
     const donnees = await appelerOpenWaters(chemin);
-    return NextResponse.json({ bateaux: convertirOpenWaters(donnees) });
+    return NextResponse.json({ bateaux: fusionnerBateaux(convertirOpenWaters(donnees), await enPlus) });
   } catch (e) {
+    // Open Waters en panne : on montre au moins ceux de Digitraffic s'il y en a.
+    const secours = await enPlus;
+    if (secours.length) return NextResponse.json({ bateaux: secours });
     console.error("Erreur Open Waters :", e);
     return erreur("Les données des bateaux sont momentanément indisponibles.", 502);
   }

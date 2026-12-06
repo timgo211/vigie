@@ -1,4 +1,5 @@
 // La fiche d'un bateau, affichée quand on clique dessus.
+import EscalesGfw from "./EscalesGfw";
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { InfosNavire } from "@/lib/navire.ts";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
@@ -125,6 +126,7 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
       {infos?.wikipedia && (
         <p className="fiche-note"><a href={infos.wikipedia} target="_blank" rel="noreferrer">Article Wikipédia</a></p>
       )}
+      <EscalesGfw mmsi={bateau.mmsi} />
       <p className="fiche-note fiche-petit">
         Trait plein : trajet réel des dernières 24 h. Destination et heure d'arrivée : annoncées par l'équipage.
       </p>
