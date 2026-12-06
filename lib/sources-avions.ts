@@ -15,6 +15,7 @@ type Source = {
   base: string;
   autour: (lat: string, lon: string, dist: number) => string;
   indicatif: (indicatif: string) => string;
+  hex: (hex: string) => string;
 };
 
 const SOURCES: Source[] = [
@@ -23,12 +24,14 @@ const SOURCES: Source[] = [
     base: process.env.ADSBFI_API_URL ?? "https://opendata.adsb.fi/api",
     autour: (lat, lon, dist) => `/v3/lat/${lat}/lon/${lon}/dist/${dist}`,
     indicatif: (i) => `/v2/callsign/${i}`,
+    hex: (h) => `/v2/hex/${h}`,
   },
   {
     nom: "adsb.lol",
     base: process.env.ADSB_API_URL ?? "https://api.adsb.lol",
     autour: (lat, lon, dist) => `/v2/lat/${lat}/lon/${lon}/dist/${dist}`,
     indicatif: (i) => `/v2/callsign/${i}`,
+    hex: (h) => `/v2/hex/${h}`,
   },
 ];
 
@@ -106,4 +109,9 @@ export function avionsAutourDe(lat: number, lon: number, distNm: number): Promis
 /** Un vol par son indicatif (ex. AFR1234). */
 export function avionsParIndicatif(indicatif: string): Promise<Reponse> {
   return chercher(`indicatif/${indicatif}`, (s) => s.indicatif(indicatif));
+}
+
+/** Un avion par son code hexadécimal OACI (ex. 39856a), où qu'il soit. */
+export function avionParHex(hex: string): Promise<Reponse> {
+  return chercher(`hex/${hex}`, (s) => s.hex(hex));
 }

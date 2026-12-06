@@ -1,7 +1,7 @@
 // La fiche d'un train en mouvement (position estimée à partir des horaires).
 "use client";
 import type { DetailsTrain, Train } from "@/lib/trains-monde.ts";
-import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import FicheRepliee, { BoutonPartager, BoutonReduire } from "./FicheRepliee";
 
 type Props = {
   train: Train;
@@ -37,6 +37,10 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
     <aside className="fiche fiche-avion fiche-train" aria-label="Fiche du train">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
       <BoutonReduire surReduire={surReduire} />
+      <BoutonPartager
+        titre={train.nom}
+        parametres={{ train: train.id, lat: train.latitude.toFixed(3), lon: train.longitude.toFixed(3) }}
+      />
       <h2>{train.nom}</h2>
       <p className="fiche-note">{train.genre}</p>
       {details?.supprime && <p className="fiche-note etat-supprime">Train supprimé</p>}

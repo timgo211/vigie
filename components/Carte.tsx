@@ -20,6 +20,12 @@ import { activerVeille, arreterVeille, notifier, notificationsPossibles, prepare
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FiltresPlus from "./FiltresPlus";
+import Parametres from "./Parametres";
+import { CLE_THEME, themeChoisi, type Theme } from "@/lib/theme.ts";
+import { dansHeureCalme, type HeureCalme } from "@/lib/calme.ts";
+import FicheAeroport from "./FicheAeroport";
+import FichePort from "./FichePort";
+import { convertirAeroports, convertirPorts, type Aeroport, type Port } from "@/lib/lieux.ts";
 import HistoriqueAlertes from "./Historique";
 import { filtrerAvions, filtrerBateaux, filtrerTrains, filtresActifs, lireFiltres, SANS_FILTRE, valeursDistinctes, type FiltresDetail } from "@/lib/filtres.ts";
 import FicheAvion from "./FicheAvion";
@@ -39,8 +45,8 @@ const STYLE_CARTE =
 const STYLE_CARTE_SOMBRE =
   process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/dark";
 
-/** true si le téléphone (ou l'ordinateur) est réglé en mode sombre. */
-const modeSombre = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
+/** true si l'affichage est sombre (classe posée par le script de app/layout.tsx). */
+const modeSombre = () => typeof document !== "undefined" && document.documentElement.classList.contains("sombre");
 
 /** Les gares ne s'affichent qu'à partir de ce zoom (sinon il y en a trop). */
 const ZOOM_MIN_GARES = 8;
@@ -51,6 +57,8 @@ type Selection =
   | { genre: "bateau"; mmsi: number }
   | { genre: "gare"; uic: string }
   | { genre: "train"; id: string }
+  | { genre: "aeroport"; id: string }
+  | { genre: "port"; id: string }
   | null;
 
 /** Combien de temps un bandeau d'alerte reste affiché. */
@@ -81,7 +89,7 @@ function tailleIcone(champ: string, valeurChoisie: string | number, petite: numb
 }
 
 /** Le calque (filtre) dont dépend chaque genre d'élément. */
-const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains", train: "trains" } as const;
+const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains", train: "trains", aeroport: "avions", port: "bateaux" } as const;
 
 /** Liste d'avions → GeoJSON (le format qu'attend MapLibre). */
 function avionsVersGeoJSON(avions: Avion[]): GeoJSON.FeatureCollection {
@@ -130,6 +138,31 @@ function trainsVersGeoJSON(trains: Train[]): GeoJSON.FeatureCollection {
     })),
   };
 }
+
+function aeroportsVersGeoJSON(liste: Aeroport[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: liste.map((a) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [a.longitude, a.latitude] },
+      properties: { id: a.id, taille: a.taille, code: a.iata ?? a.id, nom: a.nom },
+    })),
+  };
+}
+
+function portsVersGeoJSON(liste: Port[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: liste.map((p) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [p.longitude, p.latitude] },
+      properties: { id: p.id, nom: p.nom },
+    })),
+  };
+}
+
+/** Aéroports et ports : leurs listes (environ 500 ko) sont chargées à partir de ce zoom. */
+const ZOOM_MIN_LIEUX = 6;
 
 /** Les trains en mouvement ne sont demandés qu'à partir de ce zoom. */
 const ZOOM_MIN_TRAINS = 5;
@@ -180,6 +213,10 @@ export default function Carte() {
   // Trains en mouvement : tronçons reçus (et pour quelle zone, à quelle heure).
   const [trains, setTrains] = useState<Train[]>([]);
   const segmentsTrainsRef = useRef<SegmentTrain[]>([]);
+  // Aéroports et ports (chargés une seule fois, au premier zoom suffisant).
+  const [aeroports, setAeroports] = useState<Aeroport[]>([]);
+  const [ports, setPorts] = useState<Port[]>([]);
+  const lieuxDemandesRef = useRef(false);
   const chargementTrainsRef = useRef<{ cle: string; date: number } | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   // Fiche réduite en petit bandeau pendant qu'on bouge la carte.
@@ -189,6 +226,10 @@ export default function Carte() {
   const [filtres, setFiltres] = useState<FiltresDetail>(SANS_FILTRE);
   const [filtresOuvert, setFiltresOuvert] = useState(false);
   const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
+  // Paramètres : thème et heure calme.
+  const [parametresOuvert, setParametresOuvert] = useState(false);
+  const [theme, setTheme] = useState<Theme>("auto");
+  const [calme, setCalme] = useState<HeureCalme | null>(null);
   const [erreurs, setErreurs] = useState<{ carte?: string; avions?: string; bateaux?: string; trains?: string }>({});
   const [carteChargee, setCarteChargee] = useState(false);
   // Mode "autour de moi" : actif ou non, rayon choisi, position de l'utilisateur.
@@ -219,10 +260,27 @@ export default function Carte() {
   const calquesRef = useRef(calques);
   calquesRef.current = calques;
 
+  // 0 bis. Lien partagé (?avion=…, ?bateau=…, ?train=… avec lat et lon) : y aller et ouvrir la fiche.
+  useEffect(() => {
+    if (!carteChargee) return;
+    const p = new URLSearchParams(window.location.search);
+    const lat = Number(p.get("lat")), lon = Number(p.get("lon"));
+    const avion = p.get("avion"), bateau = Number(p.get("bateau")), train = p.get("train");
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!avion && !bateau && !train)) return;
+    carteRef.current?.jumpTo({ center: [lon, lat], zoom: 9 });
+    if (avion && /^[0-9a-f]{6}$/i.test(avion)) setSelection({ genre: "avion", hex: avion.toLowerCase() });
+    else if (bateau) setSelection({ genre: "bateau", mmsi: bateau });
+    else if (train) setSelection({ genre: "train", id: train });
+    setReplie(false);
+    // On enlève les paramètres de l'adresse (un rechargement ne rouvrira pas la fiche).
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [carteChargee]);
+
   // 0. Le téléphone passe en mode sombre (ou clair) : on recharge pour changer le fond de carte.
   useEffect(() => {
     const requete = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const changer = () => window.location.reload();
+    // Seulement en thème "Auto" : un thème choisi à la main ne bouge pas.
+    const changer = () => { if (themeChoisi() === "auto") window.location.reload(); };
     requete?.addEventListener("change", changer);
     return () => requete?.removeEventListener("change", changer);
   }, []);
@@ -250,10 +308,10 @@ export default function Carte() {
       carte.addControl(
         new maplibregl.AttributionControl({
           compact: false,
-          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
+          customAttribution: ['<a href="https://adsb.fi" target="_blank" rel="noreferrer">Avions : adsb.fi</a> et adsb.lol (ODbL 1.0)', "Vols : adsbdb.com", "Bateaux : Open Waters AIS", "Trains : SNCF, licence ODbL", "Aéroports : OurAirports", "Ports : UN/LOCODE", '<a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Trains en mouvement : Transitous</a>'],
         }),
       );
-      carte.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+      carte.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), "bottom-right");
       // Bouton « me localiser » : recentre la carte sur ma position.
       carte.addControl(
         new maplibregl.GeolocateControl({
@@ -287,6 +345,8 @@ export default function Carte() {
         await ajouterIcone(carte, "avion", "/avion.svg");
         await ajouterIcone(carte, "bateau", "/bateau.svg");
         await ajouterIcone(carte, "train", "/train.svg");
+        await ajouterIcone(carte, "aeroport", "/aeroport.svg");
+        await ajouterIcone(carte, "port", "/port.svg");
 
         // Le style commun du texte affiché sous chaque icône (à partir du zoom 8).
         const texte = (champ: string) => ({
@@ -329,6 +389,32 @@ export default function Carte() {
         carte.addLayer({
           id: "gares-noms", type: "symbol", source: "gares", minzoom: 10,
           layout: { "text-field": ["get", "nom"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.2], "text-optional": true },
+          paint: peintureTexte,
+        });
+
+        // Aéroports (grands dès le zoom 6, les autres dès le zoom 8) et ports (zoom 9),
+        // sous les avions, bateaux et trains.
+        const nomLieu = (champ: string, zoom: number) => ({
+          "text-field": ["step", ["zoom"], "", zoom, ["get", champ]],
+          "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.3], "text-optional": true,
+        });
+        carte.addSource("aeroports", { type: "geojson", data: aeroportsVersGeoJSON([]) });
+        carte.addLayer({
+          id: "aeroports-grands", type: "symbol", source: "aeroports", minzoom: ZOOM_MIN_LIEUX,
+          filter: ["==", ["get", "taille"], "G"],
+          layout: { "icon-image": "aeroport", "icon-size": 0.6, "icon-allow-overlap": true, ...nomLieu("code", 7) } as never,
+          paint: peintureTexte,
+        });
+        carte.addLayer({
+          id: "aeroports", type: "symbol", source: "aeroports", minzoom: 8,
+          filter: ["!=", ["get", "taille"], "G"],
+          layout: { "icon-image": "aeroport", "icon-size": 0.5, ...nomLieu("code", 9) } as never,
+          paint: peintureTexte,
+        });
+        carte.addSource("ports", { type: "geojson", data: portsVersGeoJSON([]) });
+        carte.addLayer({
+          id: "ports", type: "symbol", source: "ports", minzoom: 9,
+          layout: { "icon-image": "port", "icon-size": 0.55, ...nomLieu("nom", 10) } as never,
           paint: peintureTexte,
         });
 
@@ -450,7 +536,16 @@ export default function Carte() {
           const uic = e.features?.[0]?.properties?.uic;
           if (typeof uic === "string") { setSelection({ genre: "gare", uic }); setReplie(false); }
         });
-        for (const calque of ["avions", "bateaux", "gares", "trains"]) {
+        // Aéroports et ports : ce qui roule ou navigue dessus a la priorité.
+        const surLieu = (genre: "aeroport" | "port") => (e: maplibregl.MapLayerMouseEvent) => {
+          if (carte.queryRenderedFeatures(e.point, { layers: ["avions", "bateaux", "trains", "gares"] }).length) return;
+          const id = e.features?.[0]?.properties?.id;
+          if (typeof id === "string") { setSelection({ genre, id }); setReplie(false); }
+        };
+        carte.on("click", "aeroports-grands", surLieu("aeroport"));
+        carte.on("click", "aeroports", surLieu("aeroport"));
+        carte.on("click", "ports", surLieu("port"));
+        for (const calque of ["avions", "bateaux", "gares", "trains", "aeroports-grands", "aeroports", "ports"]) {
           carte.on("mouseenter", calque, () => (carte.getCanvas().style.cursor = "pointer"));
           carte.on("mouseleave", calque, () => (carte.getCanvas().style.cursor = ""));
         }
@@ -526,6 +621,13 @@ export default function Carte() {
     }
     await Promise.all(taches);
     setTrains(trainsMaintenant(segmentsTrainsRef.current, Date.now()));
+
+    // Aéroports et ports : fichiers fixes, chargés une seule fois.
+    if (!lieuxDemandesRef.current && carte.getZoom() >= ZOOM_MIN_LIEUX) {
+      lieuxDemandesRef.current = true;
+      chargerJSON("/donnees/aeroports.json").then((d) => setAeroports(convertirAeroports(d))).catch(() => { lieuxDemandesRef.current = false; });
+      chargerJSON("/donnees/ports.json").then((d) => setPorts(convertirPorts(d))).catch(() => { lieuxDemandesRef.current = false; });
+    }
   }, []);
 
   useEffect(() => {
@@ -569,6 +671,12 @@ export default function Carte() {
     (carteRef.current?.getSource("gares") as GeoJSONSource | undefined)?.setData(garesVersGeoJSON(gares));
   }, [gares, carteChargee]);
 
+  useEffect(() => {
+    (carteRef.current?.getSource("aeroports") as GeoJSONSource | undefined)?.setData(aeroportsVersGeoJSON(aeroports));
+  }, [aeroports, carteChargee]);
+  useEffect(() => {
+    (carteRef.current?.getSource("ports") as GeoJSONSource | undefined)?.setData(portsVersGeoJSON(ports));
+  }, [ports, carteChargee]);
   useEffect(() => {
     (carteRef.current?.getSource("trains") as GeoJSONSource | undefined)?.setData(trainsVersGeoJSON(trainsVisibles));
   }, [trainsVisibles, carteChargee]);
@@ -700,6 +808,9 @@ export default function Carte() {
     carte.setLayoutProperty("gares", "visibility", calques.trains ? "visible" : "none");
     carte.setLayoutProperty("gares-noms", "visibility", calques.trains ? "visible" : "none");
     carte.setLayoutProperty("trains", "visibility", calques.trains ? "visible" : "none");
+    carte.setLayoutProperty("aeroports-grands", "visibility", calques.avions ? "visible" : "none");
+    carte.setLayoutProperty("aeroports", "visibility", calques.avions ? "visible" : "none");
+    carte.setLayoutProperty("ports", "visibility", calques.bateaux ? "visible" : "none");
     if (!calques.trains) zoneGaresRef.current = null;
     // On efface l'erreur et la fiche d'un calque qu'on vient de cacher.
     setErreurs((x) => ({
@@ -776,6 +887,8 @@ export default function Carte() {
   useEffect(() => {
     setFavoris(new Set(lire<string[]>("vigie-favoris", [])));
     setFiltres(lireFiltres(lire<unknown>("vigie-filtres", null)));
+    setTheme(themeChoisi());
+    setCalme(lire<HeureCalme | null>("vigie-calme", null));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
     setVeille(lire("vigie-veille", null));
     // Dans l'appli Android : reprendre la surveillance si elle était active.
@@ -832,8 +945,10 @@ export default function Carte() {
       trains: calques.trains,
       favorisSeulement: seulement,
       favoris: [...listeFavoris],
+      calme,
+      filtres,
     }),
-    [calques.avions, calques.bateaux, calques.trains],
+    [calques.avions, calques.bateaux, calques.trains, calme, filtres],
   );
 
   /** Allume la veille autour de ma position actuelle, ou l'arrête. */
@@ -888,7 +1003,7 @@ export default function Carte() {
     }
     activerVeille(reglages).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favoris, favorisSeulement]);
+  }, [favoris, favorisSeulement, calme, filtres]);
 
   // 8. Repérer ce qui entre dans le rayon et prévenir.
   useEffect(() => {
@@ -912,7 +1027,8 @@ export default function Carte() {
     }
     const nouveaux = nouveauxArrivants(liste, dejaSignalesRef.current);
     const messages = messagesAlerte(nouveaux, favoris, favorisSeulement);
-    if (messages.length === 0) return;
+    // Heure calme : on note les nouveaux arrivants, sans prévenir.
+    if (messages.length === 0 || dansHeureCalme(calme)) return;
 
     for (const m of messages) notifier(m.titre, m.corps, m.favori ? m.titre : "vigie-rayon");
     ajouterHistorique(messages);
@@ -922,7 +1038,7 @@ export default function Carte() {
     setTimeout(() => {
       setBandeaux((b) => b.filter((x) => !nouveauxBandeaux.includes(x)));
     }, DUREE_BANDEAU_MS);
-  }, [proches, alertes, autourActif, maPosition, favoris, favorisSeulement]);
+  }, [proches, alertes, autourActif, maPosition, favoris, favorisSeulement, calme]);
 
   // Changer de rayon ne doit pas déclencher d'alertes pour tout ce qui y était déjà.
   useEffect(() => {
@@ -951,6 +1067,8 @@ export default function Carte() {
   const bateauChoisi = selection?.genre === "bateau" ? bateaux.find((b) => b.mmsi === selection.mmsi) : undefined;
   const gareChoisie = selection?.genre === "gare" ? gares.find((g) => g.uic === selection.uic) : undefined;
   const trainChoisi = selection?.genre === "train" ? trains.find((t) => t.id === selection.id) : undefined;
+  const aeroportChoisi = selection?.genre === "aeroport" ? aeroports.find((a) => a.id === selection.id) : undefined;
+  const portChoisi = selection?.genre === "port" ? ports.find((p) => p.id === selection.id) : undefined;
   const messages = [erreurs.carte, erreurs.avions, erreurs.bateaux, erreurs.trains].filter(Boolean);
 
   return (
@@ -963,7 +1081,8 @@ export default function Carte() {
           surChangement={setCalques}
           autourActif={autourActif}
           surAutour={basculerAutour}
-          surFiltresPlus={() => { setHistoriqueOuvert(false); setFiltresOuvert((o) => !o); }}
+          surFiltresPlus={() => { setHistoriqueOuvert(false); setParametresOuvert(false); setFiltresOuvert((o) => !o); }}
+          surParametres={() => { setHistoriqueOuvert(false); setFiltresOuvert(false); setParametresOuvert((o) => !o); }}
           filtresPlusActifs={filtresActifs(filtres)}
         />
       </div>
@@ -1035,6 +1154,20 @@ export default function Carte() {
           surFermer={() => setFiltresOuvert(false)}
         />
       )}
+      {parametresOuvert && (
+        <Parametres
+          theme={theme}
+          surTheme={(t) => {
+            setTheme(t);
+            ecrire(CLE_THEME, t);
+            // Recharger pour changer aussi le fond de carte.
+            window.location.reload();
+          }}
+          calme={calme}
+          surCalme={(c) => { setCalme(c); ecrire("vigie-calme", c); }}
+          surFermer={() => setParametresOuvert(false)}
+        />
+      )}
       {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (
         <FicheBateau
@@ -1052,6 +1185,28 @@ export default function Carte() {
         <FicheTrain
           train={trainChoisi}
           details={detailsTrain}
+          surFermer={() => setSelection(null)}
+          replie={replie}
+          surReduire={() => setReplie(true)}
+          surDeplier={() => setReplie(false)}
+        />
+      )}
+      {aeroportChoisi && (
+        <FicheAeroport
+          aeroport={aeroportChoisi}
+          avions={avions}
+          surAvion={(hex) => { setSelection({ genre: "avion", hex }); setReplie(false); }}
+          surFermer={() => setSelection(null)}
+          replie={replie}
+          surReduire={() => setReplie(true)}
+          surDeplier={() => setReplie(false)}
+        />
+      )}
+      {portChoisi && (
+        <FichePort
+          port={portChoisi}
+          bateaux={bateaux}
+          surBateau={(mmsi) => { setSelection({ genre: "bateau", mmsi }); setReplie(false); }}
           surFermer={() => setSelection(null)}
           replie={replie}
           surReduire={() => setReplie(true)}

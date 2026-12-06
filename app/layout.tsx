@@ -2,6 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import ServiceWorker from "@/components/ServiceWorker";
+import { SCRIPT_THEME } from "@/lib/theme.ts";
 
 export const metadata: Metadata = {
   title: "Vigie",
@@ -20,7 +21,12 @@ export const viewport: Viewport = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
+    // suppressHydrationWarning : le script ajoute la classe "sombre" avant React.
+    <html lang="fr" suppressHydrationWarning>
+      <head>
+        {/* Thème clair ou sombre appliqué tout de suite (pas d'éclair blanc). */}
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_THEME }} />
+      </head>
       <body>
         {children}
         <ServiceWorker />

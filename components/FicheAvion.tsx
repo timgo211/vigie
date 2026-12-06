@@ -5,7 +5,7 @@ import { categorieEnClair, paysImmatriculation, type Avion } from "@/lib/avions.
 import { distanceKm } from "@/lib/distance.ts";
 import { minutesRestantes, routeCoherente, type Aeroport } from "@/lib/vol.ts";
 import type { DetailsVol } from "./Carte";
-import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
+import FicheRepliee, { BoutonPartager, BoutonReduire } from "./FicheRepliee";
 
 type Props = {
   avion: Avion;
@@ -95,6 +95,10 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
     <aside className="fiche fiche-avion" aria-label="Fiche de l'avion">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
       <BoutonReduire surReduire={surReduire} />
+      <BoutonPartager
+        titre={avion.indicatif || avion.immatriculation || avion.hex}
+        parametres={{ avion: avion.hex, lat: avion.latitude.toFixed(3), lon: avion.longitude.toFixed(3) }}
+      />
       <button
         className={`fiche-etoile ${favori ? "actif" : ""}`}
         onClick={surFavori}

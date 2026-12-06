@@ -186,35 +186,32 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 .train-arrets { margin-top: 10px; }
 
 /* Mode sombre : suit automatiquement le réglage du téléphone. */
-:root { color-scheme: light dark; }
-@media (prefers-color-scheme: dark) {
-  html, body { color: #e5e7eb; background: #111827; }
-  .recherche input { background: #1f2937; border-color: #374151; color: #f3f4f6; }
-  .recherche button { background: #374151; }
-  .recherche-message, .recherche-resultats, .fiche, .autour, .historique, .filtres-plus { background: #1f2937; color: #e5e7eb; }
-  .filtre { background: #1f2937; border-color: #374151; color: #9ca3af; }
-  .filtre.actif { background: #e5e7eb; border-color: #e5e7eb; color: #111827; }
-  .filtre-autour.actif { background: #3b82f6; border-color: #3b82f6; color: #fff; }
-  .recherche-resultats button:hover, .autour-liste button:hover { background: #374151; }
-  .fiche dt, .fiche-note, .autour-message, .autour-distance, .autour-note, .vol-ville,
-  .fiche-deplier-texte span, .gare-departs th, .fiche-fermer, .fiche-reduire { color: #9ca3af; }
-  .gare-departs td { border-top-color: #374151; }
-  .gare-alertes li { background: #431407; border-color: #7c2d12; color: #fed7aa; }
-  .bandeau-erreur { background: #450a0a; border-color: #7f1d1d; color: #fecaca; }
-  .vol-barre { background: #374151; }
-  .vol-photo img { background: #374151; }
-  .fiche-deplier-fleche { color: #60a5fa; }
-  .etat-ok { color: #4ade80; }
-  .etat-retard { color: #fb923c; }
-  .etat-supprime { color: #f87171; }
-  .arret-passe td { color: #6b7280; }
-  .toast { background: #374151; }
-  /* Les boutons et l'attribution de MapLibre. */
-  .maplibregl-ctrl-group { background: #1f2937 !important; }
-  .maplibregl-ctrl-group button { filter: invert(1); }
-  .maplibregl-ctrl-attrib { background: rgb(31 41 55 / 0.8) !important; color: #d1d5db !important; }
-  .maplibregl-ctrl-attrib a { color: #93c5fd !important; }
-}
+:root { color-scheme: light; }
+html.sombre { color-scheme: dark; }
+html.sombre, html.sombre body { color: #e5e7eb; background: #111827; }
+html.sombre .recherche input { background: #1f2937; border-color: #374151; color: #f3f4f6; }
+html.sombre .recherche button { background: #374151; }
+html.sombre .recherche-message, html.sombre .recherche-resultats, html.sombre .fiche, html.sombre .autour, html.sombre .historique, html.sombre .filtres-plus { background: #1f2937; color: #e5e7eb; }
+html.sombre .filtre { background: #1f2937; border-color: #374151; color: #9ca3af; }
+html.sombre .filtre.actif { background: #e5e7eb; border-color: #e5e7eb; color: #111827; }
+html.sombre .filtre-autour.actif { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+html.sombre .recherche-resultats button:hover, html.sombre .autour-liste button:hover { background: #374151; }
+html.sombre .fiche dt, html.sombre .fiche-note, html.sombre .autour-message, html.sombre .autour-distance, html.sombre .autour-note, html.sombre .vol-ville, html.sombre .fiche-deplier-texte span, html.sombre .gare-departs th, html.sombre .fiche-fermer, html.sombre .fiche-reduire { color: #9ca3af; }
+html.sombre .gare-departs td { border-top-color: #374151; }
+html.sombre .gare-alertes li { background: #431407; border-color: #7c2d12; color: #fed7aa; }
+html.sombre .bandeau-erreur { background: #450a0a; border-color: #7f1d1d; color: #fecaca; }
+html.sombre .vol-barre { background: #374151; }
+html.sombre .vol-photo img { background: #374151; }
+html.sombre .fiche-deplier-fleche { color: #60a5fa; }
+html.sombre .etat-ok { color: #4ade80; }
+html.sombre .etat-retard { color: #fb923c; }
+html.sombre .etat-supprime { color: #f87171; }
+html.sombre .arret-passe td { color: #6b7280; }
+html.sombre .toast { background: #374151; }
+html.sombre .maplibregl-ctrl-group { background: #1f2937 !important; }
+html.sombre .maplibregl-ctrl-group button { filter: invert(1); }
+html.sombre .maplibregl-ctrl-attrib { background: rgb(31 41 55 / 0.8) !important; color: #d1d5db !important; }
+html.sombre .maplibregl-ctrl-attrib a { color: #93c5fd !important; }
 
 /* Panneaux "Historique" et "Filtres" : même place que "Autour de moi", au-dessus. */
 .historique, .filtres-plus {
@@ -238,10 +235,25 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 }
 .filtres-plus > .filtre { align-self: flex-start; box-shadow: none; margin-top: 6px; }
 .filtre.filtre-plus-actif { border-color: #3b82f6; color: #2563eb; }
-@media (prefers-color-scheme: dark) {
-  .historique, .filtres-plus { background: #1f2937; color: #e5e7eb; }
-  .historique-liste li, .filtres-plus fieldset { border-color: #374151; }
-  .historique-date { color: #9ca3af; }
-  .filtres-plus input, .filtres-plus select { background: #111827; border-color: #374151; }
-  .filtre.filtre-plus-actif { border-color: #60a5fa; color: #93c5fd; }
+html.sombre .historique, html.sombre .filtres-plus { background: #1f2937; color: #e5e7eb; }
+html.sombre .historique-liste li, html.sombre .filtres-plus fieldset { border-color: #374151; }
+html.sombre .historique-date { color: #9ca3af; }
+html.sombre .filtres-plus input, html.sombre .filtres-plus select { background: #111827; border-color: #374151; }
+html.sombre .filtre.filtre-plus-actif { border-color: #60a5fa; color: #93c5fd; }
+
+/* Fiches aéroport et port. */
+.fiche-sous-titre { margin: 12px 0 4px; font-size: 14px; }
+.ligne-cliquable { cursor: pointer; }
+.ligne-cliquable:hover td { background: #f3f4f6; }
+html.sombre .ligne-cliquable:hover td { background: #374151; }
+.filtres-plus .ligne-case { flex-direction: row; align-items: center; gap: 6px; }
+.ligne-heures { display: flex; gap: 12px; }
+.ligne-heures label { flex: 1; }
+.fiche-partager {
+  position: absolute; top: 4px; right: 112px; width: 36px; height: 36px; border: none; background: none;
+  font-size: 19px; line-height: 1; cursor: pointer; color: #6b7280;
 }
+.fiche h2 { padding-right: 150px; }
+.fiche-train .fiche-partager { right: 76px; }
+.fiche-gare h2 { padding-right: 80px; }
+html.sombre .fiche-partager { color: #9ca3af; }

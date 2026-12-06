@@ -11,6 +11,8 @@ import type { Avion } from "./avions.ts";
 import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
 import { autourDe } from "./distance.ts";
+import { dansHeureCalme, lireCalme, type HeureCalme } from "./calme.ts";
+import { filtrerAvions, filtrerBateaux, filtrerTrains, lireFiltres, type FiltresDetail } from "./filtres.ts";
 import { idTrain, messagesAlerte, type MessageAlerte, type Proximite } from "./alertes.ts";
 
 /** Les rayons acceptés pour une veille, en kilomètres. */
@@ -33,6 +35,10 @@ export type ReglagesVeille = {
   favorisSeulement: boolean;
   /** Identifiants "a-<hex>", "b-<mmsi>" et "t-<code>". */
   favoris: string[];
+  /** Pas d'alertes pendant cette plage horaire (null = jamais calme). */
+  calme: HeureCalme | null;
+  /** Les mêmes filtres détaillés que sur la carte. */
+  filtres: FiltresDetail;
 };
 
 /**
@@ -62,6 +68,8 @@ export function lireReglages(brut: unknown): ReglagesVeille | null {
     trains: r.trains !== false,
     favorisSeulement: r.favorisSeulement === true,
     favoris,
+    calme: lireCalme(r.calme),
+    filtres: lireFiltres(r.filtres),
   };
 }
 
@@ -79,13 +87,13 @@ export function lireVus(brut: unknown): DejaVus {
 export function prochesDuLieu(reglages: ReglagesVeille, avions: Avion[], bateaux: Bateau[], trains: Train[] = []): Proximite[] {
   const lieu = { latitude: reglages.latitude, longitude: reglages.longitude };
   return [
-    ...(reglages.avions ? autourDe(avions, lieu, reglages.rayonKm) : []).map((a): Proximite => ({
+    ...(reglages.avions ? autourDe(filtrerAvions(avions, reglages.filtres), lieu, reglages.rayonKm) : []).map((a): Proximite => ({
       id: `a-${a.hex}`, genre: "avion", libelle: a.indicatif || a.immatriculation || a.hex, distance: a.distance,
     })),
-    ...(reglages.bateaux ? autourDe(bateaux, lieu, reglages.rayonKm) : []).map((b): Proximite => ({
+    ...(reglages.bateaux ? autourDe(filtrerBateaux(bateaux, reglages.filtres), lieu, reglages.rayonKm) : []).map((b): Proximite => ({
       id: `b-${b.mmsi}`, genre: "bateau", libelle: b.nom ?? String(b.mmsi), distance: b.distance,
     })),
-    ...(reglages.trains ? autourDe(trains, lieu, reglages.rayonKm) : []).map((t): Proximite => ({
+    ...(reglages.trains ? autourDe(filtrerTrains(trains, reglages.filtres), lieu, reglages.rayonKm) : []).map((t): Proximite => ({
       id: idTrain(t.id), genre: "train", libelle: t.nom, distance: t.distance,
     })),
   ];
@@ -109,6 +117,7 @@ export function tourDeVeille(
   const nouveaux = proches.filter((p) => !(p.id in vus));
   for (const p of proches) vus[p.id] = maintenant;
 
-  if (dejaVus === null) return { messages: [], vus };
+  // Premier tour, ou heure calme : on note ce qui est là, sans prévenir.
+  if (dejaVus === null || dansHeureCalme(reglages.calme, new Date(maintenant))) return { messages: [], vus };
   return { messages: messagesAlerte(nouveaux, new Set(reglages.favoris), reglages.favorisSeulement), vus };
 }
