@@ -7,6 +7,7 @@
 // répond aux demandes de l'application par une simple adresse web :
 //
 //   GET /bateaux?latMin=46&latMax=48&lonMin=-4&lonMax=-2  → les bateaux de la zone
+//   GET /recherche?q=BELLE                               → bateaux par nom ou MMSI
 //   GET /sante                                           → état du relais
 //
 // Lancer : AISSTREAM_API_KEY=ta_cle npm run relais
@@ -14,7 +15,7 @@
 // tourner sur un hébergeur qui laisse un programme allumé, voir le README.)
 
 import { createServer } from "node:http";
-import { appliquerMessage, bateauxDansZone, lireZone, type Bateau, type MessageAIS } from "../lib/bateaux.ts";
+import { appliquerMessage, bateauxDansZone, chercherBateaux, lireZone, type Bateau, type MessageAIS } from "../lib/bateaux.ts";
 
 const CLE = process.env.AISSTREAM_API_KEY;
 const PORT = Number(process.env.PORT ?? 4000);
@@ -99,6 +100,9 @@ const serveur = createServer((requete, reponse) => {
     if (!zone) return envoyer(400, { erreur: "Paramètres latMin, latMax, lonMin ou lonMax invalides." });
     const liste = bateauxDansZone(bateaux.values(), zone, AGE_MAX_MS).slice(0, NOMBRE_MAX);
     return envoyer(200, { bateaux: liste });
+  }
+  if (url.pathname === "/recherche") {
+    return envoyer(200, { bateaux: chercherBateaux(bateaux.values(), url.searchParams.get("q") ?? "") });
   }
   envoyer(404, { erreur: "Adresse inconnue." });
 });

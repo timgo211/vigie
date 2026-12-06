@@ -1,0 +1,76 @@
+"use client";
+// Le panneau "Autour de moi" : choix du rayon, et la liste de tout ce qui
+// passe dans ce rayon, du plus proche au plus loin.
+import type { Avion } from "@/lib/avions.ts";
+import type { Bateau } from "@/lib/bateaux.ts";
+import { formaterDistance } from "@/lib/distance.ts";
+
+/** Les rayons proposés, en kilomètres. */
+export const RAYONS_KM = [10, 25, 50, 100];
+
+export type Proche =
+  | { genre: "avion"; avion: Avion; distance: number }
+  | { genre: "bateau"; bateau: Bateau; distance: number };
+
+type Props = {
+  rayonKm: number;
+  surRayon: (km: number) => void;
+  proches: Proche[];
+  /** Message si la position est inconnue (refus, attente…). */
+  message: string | null;
+  surChoix: (proche: Proche) => void;
+  surFermer: () => void;
+};
+
+/** On n'affiche pas plus de lignes que ça, pour garder la liste lisible. */
+const LIGNES_MAX = 30;
+
+export default function AutourDeMoi({ rayonKm, surRayon, proches, message, surChoix, surFermer }: Props) {
+  return (
+    <section className="autour" aria-label="Autour de moi">
+      <div className="autour-entete">
+        <h2>Autour de moi</h2>
+        <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
+      </div>
+      <div className="autour-rayons" role="group" aria-label="Rayon">
+        {RAYONS_KM.map((km) => (
+          <button
+            key={km}
+            type="button"
+            className={`filtre ${km === rayonKm ? "actif" : ""}`}
+            aria-pressed={km === rayonKm}
+            onClick={() => surRayon(km)}
+          >
+            {km} km
+          </button>
+        ))}
+      </div>
+
+      {message ? (
+        <p className="autour-message">{message}</p>
+      ) : (
+        <>
+          <p className="autour-message">
+            {proches.length === 0
+              ? "Rien dans ce rayon pour l'instant."
+              : `${proches.length} dans un rayon de ${rayonKm} km`}
+          </p>
+          <ul className="autour-liste">
+            {proches.slice(0, LIGNES_MAX).map((p) => (
+              <li key={p.genre === "avion" ? `a-${p.avion.hex}` : `b-${p.bateau.mmsi}`}>
+                <button type="button" onClick={() => surChoix(p)}>
+                  <span>
+                    {p.genre === "avion"
+                      ? `✈ ${p.avion.indicatif || p.avion.immatriculation || p.avion.hex}`
+                      : `⛴ ${p.bateau.nom ?? p.bateau.mmsi}`}
+                  </span>
+                  <span className="autour-distance">{formaterDistance(p.distance)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

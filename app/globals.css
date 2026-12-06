@@ -60,3 +60,37 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
   position: absolute; top: 8px; right: 10px; border: 0; background: none;
   font-size: 24px; line-height: 1; cursor: pointer; color: #6b7280;
 }
+
+/* Résultats de recherche. */
+.recherche-resultats {
+  width: 100%; margin: 0; padding: 4px; list-style: none; background: #fff;
+  border-radius: 8px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15); max-height: 40vh; overflow-y: auto;
+}
+.recherche-resultats button,
+.autour-liste button {
+  width: 100%; padding: 8px 10px; border: 0; background: none; text-align: left;
+  font-size: 14px; border-radius: 6px; cursor: pointer; color: inherit;
+}
+.recherche-resultats button:hover,
+.autour-liste button:hover { background: #f3f4f6; }
+
+/* Bouton et panneau "Autour de moi". */
+.filtre-autour.actif { background: #3b82f6; border-color: #3b82f6; }
+.autour {
+  position: absolute; left: 12px; right: 12px; bottom: 40px; max-height: 40vh;
+  display: flex; flex-direction: column; padding: 12px 14px; background: #fff;
+  border-radius: 12px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.2);
+}
+@media (min-width: 700px) {
+  .autour { right: auto; bottom: auto; top: 110px; width: 320px; max-height: calc(100vh - 160px); }
+}
+.autour-entete { position: relative; }
+.autour h2 { margin: 0 0 8px; font-size: 18px; }
+.autour-rayons { display: flex; gap: 6px; flex-wrap: wrap; }
+.autour-rayons .filtre { padding: 5px 10px; font-size: 13px; box-shadow: none; }
+.autour-message { margin: 10px 0 4px; font-size: 14px; color: #6b7280; }
+.autour-liste { margin: 0; padding: 0; list-style: none; overflow-y: auto; }
+.autour-liste button { display: flex; justify-content: space-between; gap: 8px; }
+.autour-distance { color: #6b7280; white-space: nowrap; }
+/* La fiche passe au-dessus du panneau quand les deux sont ouverts. */
+.fiche { z-index: 2; }

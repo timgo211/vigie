@@ -162,3 +162,26 @@ export function lireZone(params: URLSearchParams): Zone | null {
   if (Math.abs(zone.lonMin) > 180 || Math.abs(zone.lonMax) > 180) return null;
   return zone;
 }
+
+/**
+ * Cherche des bateaux par numéro MMSI (exact) ou par nom (début ou partie du nom).
+ * Les noms qui commencent par le texte passent en premier.
+ */
+export function chercherBateaux(bateaux: Iterable<Bateau>, texte: string, max = 10): Bateau[] {
+  const recherche = texte.trim().toUpperCase();
+  if (recherche.length < 2) return [];
+  const mmsi = /^\d{9}$/.test(recherche) ? Number(recherche) : null;
+
+  const debut: Bateau[] = [];
+  const milieu: Bateau[] = [];
+  for (const b of bateaux) {
+    if (mmsi !== null) {
+      if (b.mmsi === mmsi) return [b];
+      continue;
+    }
+    const nom = (b.nom ?? "").toUpperCase();
+    if (nom.startsWith(recherche)) debut.push(b);
+    else if (nom.includes(recherche)) milieu.push(b);
+  }
+  return [...debut, ...milieu].slice(0, max);
+}
