@@ -109,3 +109,13 @@ Sans réseau, l'appli affiche une page « Pas de réseau » avec un bouton Rées
 - Bateaux : [Open Waters AIS](https://openwaters.io/ais/). Lecture gratuite sans jeton pour un usage personnel ; une app payante demande un abonnement (voir les [tarifs](https://openwaters.io/ais/pricing/)). Les licences des sources d'origine s'appliquent aussi.
 - Trains : [SNCF, Horaires SNCF](https://www.data.gouv.fr/datasets/horaires-sncf), licence ODbL.
 - Fond de carte : [OpenFreeMap](https://openfreemap.org) et © les contributeurs OpenStreetMap.
+
+## Appli Android
+
+Vigie existe aussi en vraie appli Android (avec [Capacitor](https://capacitorjs.com)).
+L'appli affiche le site en ligne : une mise à jour du site arrive dans l'appli sans réinstaller.
+
+- **Installer** : sur le téléphone, ouvrir GitHub → dépôt `vigie` → *Releases* → *Appli Android Vigie* → `vigie.apk`.
+- **Alertes appli fermée** : le bouton 📍 suit la position du téléphone partout. Une notification « Vigie surveille autour de toi » reste affichée tant que c'est actif. Au plus une vérification par minute (`/api/autour`).
+- **Reconstruire l'APK** : automatique quand `android/`, `capacitor.config.ts` ou les modules changent ; sinon GitHub → Actions → « Appli Android » → *Run workflow*.
+- `android/app/debug.keystore` est une clé « debug » publique (mot de passe `android`), pour que chaque nouvelle version s'installe par-dessus l'ancienne. Pour le Play Store, il faudra une vraie clé secrète.

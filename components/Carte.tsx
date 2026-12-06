@@ -11,9 +11,11 @@ import type { Bateau } from "@/lib/bateaux.ts";
 import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, distanceKm, type Point } from "@/lib/distance.ts";
 import { ajouterPositions, orthodromie, type Historique, type InfosVol } from "@/lib/vol.ts";
+import type { InfosNavire, TraceNavire } from "@/lib/navire.ts";
 import { messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
+import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
@@ -164,11 +166,15 @@ export default function Carte() {
   const [bandeaux, setBandeaux] = useState<Bandeau[]>([]);
   // Détails et trajet de l'avion sélectionné.
   const [vol, setVol] = useState<DetailsVol | null>(null);
+  // Détails et trajet réel du bateau sélectionné.
+  const [navire, setNavire] = useState<{ infos: InfosNavire; trace: TraceNavire } | null>(null);
   // Positions déjà vues de chaque avion (pour le trajet en trait plein).
   const historiqueRef = useRef<Historique>(new Map());
   // Veille appli fermée : le lieu surveillé par le serveur (retenu sur l'appareil).
   const [veille, setVeille] = useState<{ latitude: number; longitude: number; rayonKm: number } | null>(null);
   const [noteVeille, setNoteVeille] = useState<string | null>(null);
+  // Vigie tourne-t-elle dans l'appli Android ? (sinon : navigateur)
+  const [appli, setAppli] = useState(false);
   // Ce qui a déjà déclenché une alerte (null = pas encore de premier passage).
   const dejaSignalesRef = useRef<Set<string> | null>(null);
   // Copie des calques lisible depuis la boucle de rafraîchissement.
@@ -273,11 +279,20 @@ export default function Carte() {
           layout: { "line-cap": "round" },
           paint: { "line-color": "#f59e0b", "line-width": 2.5, "line-dasharray": [1.5, 2] },
         });
+        // Début du vol, de l'aéroport de départ à la première position vue :
+        // estimé (route directe), donc en trait clair.
+        carte.addLayer({
+          id: "trajet-debut", type: "line", source: "trajet",
+          filter: ["==", ["get", "partie"], "debut"],
+          layout: { "line-cap": "round" },
+          paint: { "line-color": "#f59e0b", "line-width": 3, "line-opacity": 0.4 },
+        });
         carte.addLayer({
           id: "trajet-fait", type: "line", source: "trajet",
           filter: ["==", ["get", "partie"], "fait"],
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#f59e0b", "line-width": 3 },
+          // Orange pour un avion, vert d'eau pour un bateau.
+          paint: { "line-color": ["coalesce", ["get", "couleur"], "#f59e0b"], "line-width": 3 },
         });
         // Les aéroports de départ et d'arrivée, avec leur code.
         carte.addLayer({
@@ -457,8 +472,21 @@ export default function Carte() {
     return () => { actif = false; };
   }, [hexChoisi, indicatifChoisi]);
 
+  // 3 bis (bateaux). Détails et trajet réel des dernières 24 h du bateau choisi.
+  const mmsiChoisi = selection?.genre === "bateau" ? selection.mmsi : null;
+  useEffect(() => {
+    setNavire(null);
+    if (!mmsiChoisi) return;
+    let actif = true;
+    chargerJSON(`/api/bateau?mmsi=${mmsiChoisi}`)
+      .then((d: { infos: InfosNavire; trace: TraceNavire }) => { if (actif) setNavire(d); })
+      .catch(() => {}); // Pas de détails : la fiche garde les infos de base.
+    return () => { actif = false; };
+  }, [mmsiChoisi]);
+
   // 3 ter. Dessiner le trajet : fait (jusqu'à la position actuelle) et à venir.
   const avionDuTrajet = hexChoisi ? avions.find((a) => a.hex === hexChoisi) : undefined;
+  const bateauDuTrajet = mmsiChoisi ? bateaux.find((b) => b.mmsi === mmsiChoisi) : undefined;
   useEffect(() => {
     const source = carteRef.current?.getSource("trajet") as GeoJSONSource | undefined;
     if (!source) return;
@@ -477,6 +505,15 @@ export default function Carte() {
           });
         }
       }
+      // Du départ jusqu'à la première position vue (estimé : route directe).
+      const depart = vol?.infos?.depart;
+      if (depart) {
+        const premier = deja.length > 0 ? { longitude: deja[0][0], latitude: deja[0][1] } : avionDuTrajet;
+        traits.push({
+          type: "Feature", properties: { partie: "debut" },
+          geometry: { type: "LineString", coordinates: orthodromie(depart, premier) },
+        });
+      }
       const arrivee = vol?.infos?.arrivee;
       if (arrivee && avionDuTrajet.altitude !== "sol") {
         traits.push({
@@ -485,8 +522,15 @@ export default function Carte() {
         });
       }
     }
+    // Bateau : son vrai trajet des dernières heures, jusqu'à sa position actuelle.
+    if (bateauDuTrajet && navire && navire.trace.length > 0) {
+      traits.push({
+        type: "Feature", properties: { partie: "fait", couleur: "#0d9488" },
+        geometry: { type: "LineString", coordinates: [...navire.trace, [bateauDuTrajet.longitude, bateauDuTrajet.latitude]] },
+      });
+    }
     source.setData({ type: "FeatureCollection", features: traits });
-  }, [avionDuTrajet, vol, carteChargee]);
+  }, [avionDuTrajet, vol, bateauDuTrajet, navire, carteChargee]);
 
   // 4. Agrandir l'élément sélectionné.
   useEffect(() => {
@@ -580,11 +624,17 @@ export default function Carte() {
     setFavoris(new Set(lire<string[]>("vigie-favoris", [])));
     setFavorisSeulement(lire("vigie-favoris-seulement", false));
     setVeille(lire("vigie-veille", null));
+    // Dans l'appli Android : reprendre la surveillance si elle était active.
+    if (dansLAppli()) {
+      setAppli(true);
+      const enCours = surveillanceEnregistree();
+      if (enCours) demarrerSurveillance(enCours, setNoteVeille).then((p) => p && setNoteVeille(p));
+    }
     // Les alertes restent allumées d'une visite à l'autre.
     if (lire("vigie-alertes", false)) {
       setAlertes(true);
       // Si la permission est déjà accordée, cela réinstalle juste le service worker.
-      if (notificationsPossibles() && Notification.permission === "granted") preparerNotifications();
+      if (!dansLAppli() && notificationsPossibles() && Notification.permission === "granted") preparerNotifications();
     }
   }, []);
   /** Ajoute ou retire un favori (et l'enregistre sur l'appareil). */
@@ -633,6 +683,25 @@ export default function Carte() {
 
   /** Allume la veille autour de ma position actuelle, ou l'arrête. */
   const basculerVeille = useCallback(async () => {
+    // Appli Android : on suit la position du téléphone, où qu'il soit.
+    if (dansLAppli()) {
+      if (veille) {
+        await arreterSurveillance();
+        setVeille(null);
+        ecrire("vigie-veille", null);
+        setNoteVeille("Surveillance arrêtée.");
+        return;
+      }
+      setNoteVeille("Activation…");
+      const { latitude: _la, longitude: _lo, ...reglagesAppli } = reglagesVeille(maPosition ?? { latitude: 0, longitude: 0 }, rayonKm, favoris, favorisSeulement);
+      const probleme = await demarrerSurveillance(reglagesAppli, setNoteVeille).catch(() => "Impossible de lancer la surveillance.");
+      if (probleme) return setNoteVeille(probleme);
+      const lieu = { latitude: maPosition?.latitude ?? 0, longitude: maPosition?.longitude ?? 0, rayonKm };
+      setVeille(lieu);
+      ecrire("vigie-veille", lieu);
+      setNoteVeille("C'est parti : Vigie te prévient où que tu sois, même fermée. Une notification « Vigie surveille » reste affichée tant que c'est actif.");
+      return;
+    }
     if (veille) {
       await arreterVeille();
       setVeille(null);
@@ -656,7 +725,13 @@ export default function Carte() {
   useEffect(() => {
     if (premiereSynchro.current) { premiereSynchro.current = false; return; }
     if (!veille) return;
-    activerVeille(reglagesVeille(veille, veille.rayonKm, favoris, favorisSeulement)).catch(() => {});
+    const reglages = reglagesVeille(veille, veille.rayonKm, favoris, favorisSeulement);
+    if (dansLAppli()) {
+      const { latitude: _la, longitude: _lo, ...reglagesAppli } = reglages;
+      demarrerSurveillance(reglagesAppli).catch(() => {});
+      return;
+    }
+    activerVeille(reglages).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [favoris, favorisSeulement]);
 
@@ -750,6 +825,7 @@ export default function Carte() {
           surFavorisSeulement={(oui) => { setFavorisSeulement(oui); ecrire("vigie-favoris-seulement", oui); }}
           noteAlertes={noteAlertes}
           veille={veille}
+          appli={appli}
           surVeille={basculerVeille}
           noteVeille={noteVeille}
         />
@@ -785,6 +861,7 @@ export default function Carte() {
       {bateauChoisi && (
         <FicheBateau
           bateau={bateauChoisi}
+          infos={navire?.infos ?? null}
           surFermer={() => setSelection(null)}
           favori={favoris.has(idBateau(bateauChoisi.mmsi))}
           surFavori={() => basculerFavori(idBateau(bateauChoisi.mmsi))}

@@ -1,0 +1,63 @@
+# Fabrique l'appli Android (fichier APK) et la met dans « Releases » sur GitHub.
+# Lancée quand on change la partie Android, ou à la main :
+# GitHub → Actions → « Appli Android » → Run workflow.
+name: Appli Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write # pour publier l'APK dans « Releases »
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      # Copie la config et les modules Capacitor dans le projet Android.
+      - run: npx cap sync android
+      - name: Construire l'APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Renommer
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk vigie.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vigie-apk
+          path: vigie.apk
+      # Sur main seulement : publier la dernière version dans « Releases ».
+      - name: Publier dans Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete appli-android --yes --cleanup-tag || true
+          gh release create appli-android vigie.apk \
+            --title "Appli Android Vigie (version ${{ github.run_number }})" \
+            --notes "Télécharge vigie.apk sur ton téléphone Android, puis ouvre-le pour l'installer."

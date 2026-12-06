@@ -139,8 +139,8 @@ export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, 
       {vol && !infos?.depart && (
         <p className="fiche-note">Départ et arrivée inconnus pour ce vol.</p>
       )}
-      {infos?.arrivee && (
-        <p className="fiche-note fiche-petit">Pointillés : route directe jusqu'à l'arrivée, pas le plan de vol réel.</p>
+      {(infos?.arrivee || infos?.depart) && (
+        <p className="fiche-note fiche-petit">Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
       )}
     </aside>
   );
