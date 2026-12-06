@@ -10,7 +10,7 @@ import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
 import type { Gare } from "@/lib/trains.ts";
 import { autourDe, cercle, distanceKm, type Point } from "@/lib/distance.ts";
-import { ajouterPositions, orthodromie, routeCoherente, type Historique, type InfosVol } from "@/lib/vol.ts";
+import { ajouterPositions, capVers, orthodromie, routeCoherente, type Historique, type InfosVol } from "@/lib/vol.ts";
 import type { InfosNavire, TraceNavire } from "@/lib/navire.ts";
 import { couperTrace, trainsMaintenant, type DetailsTrain, type SegmentTrain, type Train } from "@/lib/trains-monde.ts";
 import { ajouterHistorique } from "@/lib/historique.ts";
@@ -107,9 +107,13 @@ function genreObjet(o: Avion | Bateau | Train): GenreMaquette {
   return "train";
 }
 
+/** Un cap : annoncé par l'engin, ou déduit de ses deux dernières positions (estime). */
+type CapConnu = { valeur: number | null; estime: boolean };
+
 /** Les valeurs affichées sur les écrans du cockpit. */
-function infosCockpit(o: Avion | Bateau | Train): InfosCockpit {
-  const cap = `CAP ${String(Math.round(o.cap ?? 0)).padStart(3, "0")}°`;
+function infosCockpit(o: Avion | Bateau | Train, capConnu: CapConnu | null): InfosCockpit {
+  // Cap inconnu : « — » (et pas 000°). Cap déduit du déplacement : précédé de ≈.
+  const cap = capConnu?.valeur == null ? "—" : `${capConnu.estime ? "≈" : ""}${String(Math.round(capConnu.valeur) % 360).padStart(3, "0")}°`;
   if ("hex" in o) {
     const alt = o.altitude === "sol" ? "SOL" : typeof o.altitude === "number" ? `${Math.round(o.altitude / 100) * 100} ft` : "—";
     const vs = o.vitesseVerticale == null ? undefined : `${o.vitesseVerticale > 0 ? "+" : ""}${Math.round(o.vitesseVerticale / 100) * 100}`;
@@ -528,6 +532,30 @@ export default function Carte() {
     carte.easeTo({ pitch: carte3d ? 55 : 0, duration: 800 });
   }, [carte3d, carteChargee]);
   const vueDemarree = useRef<"3d" | "cockpit" | null>(null);
+  // Le cap de l'objet suivi. S'il n'en annonce pas, on le déduit de son déplacement
+  // (dernière position → nouvelle position), sinon on garde le dernier connu.
+  const derniersCaps = useRef(new Map<string, { lon: number; lat: number; cap: number | null }>());
+  const capObjet = useMemo((): CapConnu | null => {
+    if (!objet3d) return null;
+    const cle = "hex" in objet3d ? `a${objet3d.hex}` : "mmsi" in objet3d ? `b${objet3d.mmsi}` : `t${objet3d.id}`;
+    const avant = derniersCaps.current.get(cle);
+    const ici = { lon: objet3d.longitude, lat: objet3d.latitude };
+    if (objet3d.cap != null) {
+      derniersCaps.current.set(cle, { ...ici, cap: objet3d.cap });
+      return { valeur: objet3d.cap, estime: false };
+    }
+    if (!avant) {
+      derniersCaps.current.set(cle, { ...ici, cap: null });
+      return { valeur: null, estime: false };
+    }
+    // Il a bougé d'au moins 20 m : sa direction est celle de son déplacement.
+    if (distanceKm({ latitude: avant.lat, longitude: avant.lon }, objet3d) > 0.02) {
+      const cap = capVers({ latitude: avant.lat, longitude: avant.lon }, objet3d);
+      derniersCaps.current.set(cle, { ...ici, cap });
+      return { valeur: cap, estime: true };
+    }
+    return { valeur: avant.cap, estime: avant.cap != null };
+  }, [objet3d]);
   /** Dernière hauteur de relief sûre sous la caméra du cockpit (m). */
   const solCockpit = useRef(0);
   /** Fin de l'animation d'entrée dans la vue (on ne la coupe pas). */
@@ -568,7 +596,8 @@ export default function Carte() {
       return { type: "Polygon", coordinates: [[[lon - dLon, lat - dLat], [lon + dLon, lat - dLat], [lon + dLon, lat + dLat], [lon - dLon, lat + dLat], [lon - dLon, lat - dLat]]] };
     };
     const { longitude: lon, latitude: lat } = objet3d;
-    const cap = objet3d.cap ?? 0;
+    // Cap inconnu : on garde la direction actuelle de la carte (pas le nord d'office).
+    const cap = capObjet?.valeur ?? carte.getBearing();
     const estAvion = "hex" in objet3d;
     const estTrain = "genre" in objet3d && "depuis" in objet3d;
     // Hauteur du terrain affiché (accentuée) et hauteur réelle du terrain.
@@ -594,7 +623,13 @@ export default function Carte() {
       }
       if (!carte.getLayer("satellite")) {
         const premierTexte = carte.getStyle().layers.find((c) => c.type === "symbol")?.id;
-        carte.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: { "raster-fade-duration": 0 } }, premierTexte);
+        carte.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: {
+          "raster-fade-duration": 0,
+          // Les images Sentinel-2 ont une mer presque noire : on éclaircit un peu.
+          "raster-brightness-min": 0.22,
+          "raster-saturation": 0.15,
+          "raster-contrast": -0.1,
+        } }, premierTexte);
       }
       carte.setLayoutProperty("satellite", "visibility", "visible");
       // En cockpit, les forêts en volume font de gros blocs verts, et les bâtiments
@@ -602,29 +637,27 @@ export default function Carte() {
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
       if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", estAvion ? "visible" : "none");
       if (cockpitAuSol) {
-        // Caméra simple et sûre : on regarde un point devant soi, carte presque à l'horizontale
-        // (on voit l'horizon et le ciel), sans altitude à calculer.
+        // Caméra DANS la cabine (poste de conduite, passerelle) : on se place à la
+        // position de l'engin, à hauteur des yeux, et on regarde droit devant vers
+        // l'horizon. Pas de relief ici : le sol est à 0 m, le calcul est donc sûr.
         carte.setMaxPitch(85);
         carte.setMinPitch(0);
         carte.setCenterClampedToGround(true);
         carte.setCenterElevation(0);
         if (pendantEntree) return;
-        const devantM = estTrain ? 250 : 400;
-        const a = (cap * Math.PI) / 180;
-        const devant: [number, number] = [
-          lon + (devantM * Math.sin(a)) / (111_320 * Math.cos((lat * Math.PI) / 180)),
-          lat + (devantM * Math.cos(a)) / 111_320,
-        ];
-        const zoomVise = estTrain ? 16.5 : 15.5;
-        const pasEncoreEnPlace = Math.abs(carte.getPitch() - 80) > 2 || Math.abs(carte.getZoom() - zoomVise) > 0.2;
+        const hauteurYeux = estTrain ? 6 : 14;
+        const v = carte.calculateCameraOptionsFromCameraLngLatAltRotation([lon, lat], hauteurYeux, cap, 84);
+        const pos = { center: v.center, zoom: v.zoom, pitch: v.pitch, bearing: v.bearing };
+        const pasEncoreEnPlace = Math.abs(carte.getPitch() - 84) > 2 || Math.abs(carte.getZoom() - (v.zoom ?? 0)) > 0.3;
         if (premiereFois || pasEncoreEnPlace) {
           // Se mettre en place (vite), même si une autre mise à jour arrive entre-temps.
-          carte.easeTo({ center: devant, zoom: zoomVise, pitch: 80, bearing: cap, duration: 1200 });
+          carte.easeTo({ ...pos, duration: 1200 });
         } else {
           // Suivre le mouvement (seulement si l'engin a bougé), en continu jusqu'à la prochaine position.
           const c = carte.getCenter();
-          if (Math.abs(c.lng - devant[0]) + Math.abs(c.lat - devant[1]) > 0.00003 || Math.abs(carte.getBearing() - cap) > 1) {
-            carte.easeTo({ center: devant, zoom: zoomVise, pitch: 80, bearing: cap, duration: 4800, easing: (t) => t });
+          const vise = v.center ? (Array.isArray(v.center) ? v.center : [(v.center as { lng: number }).lng, (v.center as { lat: number }).lat]) : [c.lng, c.lat];
+          if (Math.abs(c.lng - Number(vise[0])) + Math.abs(c.lat - Number(vise[1])) > 0.00003 || Math.abs(carte.getBearing() - cap) > 1) {
+            carte.easeTo({ ...pos, duration: 4800, easing: (t) => t });
           }
         }
         return;
@@ -690,7 +723,7 @@ export default function Carte() {
       // Suivre l'objet, sans couper une animation ni un geste en cours.
       if (!carte.isEasing() && !carte.isMoving()) carte.easeTo({ center: [lon, lat], duration: 800 });
     }
-  }, [vue, objet3d, carteChargee]);
+  }, [vue, objet3d, capObjet, carteChargee]);
 
   // 0 bis. Lien partagé (?avion=…, ?bateau=…, ?train=… avec lat et lon) : y aller et ouvrir la fiche.
   useEffect(() => {
@@ -1179,6 +1212,8 @@ export default function Carte() {
       .filter((o) => !choisi(o))
       .map((o) => ({ o, d: distanceKm(objet3d, o) }))
       .filter((x) => x.d <= rayonKm)
+      // En cabine (train, bateau) : pas les engins collés à nous (ils boucheraient l'écran).
+      .filter((x) => !(vue === "cockpit" && !("hex" in objet3d) && x.d < 0.15))
       .sort((a, b) => a.d - b.d)
       .slice(0, 40);
     const features = proches.flatMap(({ o }) => {
@@ -1362,6 +1397,24 @@ export default function Carte() {
     // Recharger tout de suite le calque qu'on vient d'activer.
     rafraichir();
   }, [calques, carteChargee, rafraichir]);
+
+  // 5 bis. Dans la cabine d'un train ou d'un bateau : on cache les icônes plates
+  // (dont celle de l'engin lui-même, qui bouchait la vue) et les traits de trajet.
+  // Les autres engins restent visibles en maquettes 3D.
+  const cockpitSolActif = vue === "cockpit" && !!objet3d && !("hex" in objet3d);
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    const montrer = (id: string, oui: boolean) => {
+      if (carte.getLayer(id)) carte.setLayoutProperty(id, "visibility", oui ? "visible" : "none");
+    };
+    montrer("avions", !cockpitSolActif && calques.avions);
+    montrer("bateaux", !cockpitSolActif && calques.bateaux);
+    montrer("trains", !cockpitSolActif && (calques.trains || calques.urbains));
+    for (const id of ["trajet-avenir", "trajet-debut", "trajet-fait", "trajet-passe", "trajet-aeroports", "trajet-aeroports-noms"]) {
+      montrer(id, !cockpitSolActif);
+    }
+  }, [cockpitSolActif, calques, carteChargee]);
 
   // 6. Mode "autour de moi" : dessiner le cercle et cadrer la carte dessus.
   useEffect(() => {
@@ -1620,7 +1673,7 @@ export default function Carte() {
         <Cockpit
           style={styleCockpit(genreObjet(objet3d), "hex" in objet3d ? objet3d.type : null)}
           titre={"hex" in objet3d ? `${objet3d.type ?? "Avion"} ${objet3d.indicatif || ""}`.trim() : "mmsi" in objet3d ? (objet3d.nom ?? "Bateau") : objet3d.nom}
-          infos={infosCockpit(objet3d)}
+          infos={infosCockpit(objet3d, capObjet)}
           surQuitter={() => setVue(null)}
         />
       )}

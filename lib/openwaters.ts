@@ -36,6 +36,21 @@ function lireDate(valeur: string | number | undefined, maintenant: number): numb
   return maintenant;
 }
 
+/**
+ * Le cap d'un bateau : le cap vrai (heading), sinon la route sur le fond (cog).
+ * Valeurs « inconnues » de l'AIS : heading 511, cog 360. Beaucoup d'émetteurs
+ * envoient aussi 0 quand ils ne savent pas : un 0 sur un bateau arrêté sans
+ * autre cap est donc traité comme inconnu (sinon tout s'affiche « CAP 000° »).
+ * La route sur le fond d'un bateau arrêté ne veut rien dire : on l'ignore.
+ */
+export function capBateau(heading?: number, cog?: number, sog?: number): number | null {
+  const arrete = (sog ?? 0) < 0.5;
+  const capVrai = typeof heading === "number" && heading >= 0 && heading < 360 ? heading : null;
+  const route = typeof cog === "number" && cog >= 0 && cog < 360 && !arrete ? cog : null;
+  if (capVrai !== null && !(capVrai === 0 && arrete && !cog)) return capVrai;
+  return route;
+}
+
 /** Convertit la réponse GeoJSON d'Open Waters en liste de bateaux. */
 export function convertirOpenWaters(
   reponse: { features?: PointOpenWaters[] },
@@ -56,8 +71,7 @@ export function convertirOpenWaters(
       latitude,
       longitude,
       vitesse: p.sog ?? null,
-      // Open Waters omet les valeurs "inconnues" : on préfère le cap vrai, sinon la route.
-      cap: p.heading ?? p.cog ?? null,
+      cap: capBateau(p.heading, p.cog, p.sog),
       destination: p.destination?.trim() || null,
       type: typeDeNavire(p.type),
       vuLe: lireDate(p.seen, maintenant),

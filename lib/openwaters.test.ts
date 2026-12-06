@@ -1,7 +1,7 @@
 // Tests de la lecture des données Open Waters. Lancer avec : npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertirOpenWaters, limiterZone, surface } from "./openwaters.ts";
+import { capBateau, convertirOpenWaters, limiterZone, surface } from "./openwaters.ts";
 
 test("convertit un point GeoJSON en bateau", () => {
   const [b] = convertirOpenWaters({
@@ -42,4 +42,14 @@ test("réduit une zone trop grande autour de son centre", () => {
   assert.ok(Math.abs((reduite.lonMin + reduite.lonMax) / 2 - 2) < 1e-9);
   const petite = { latMin: 46, latMax: 48, lonMin: -4, lonMax: -2 };
   assert.deepEqual(limiterZone(petite), petite);
+});
+
+test("capBateau ignore les caps inconnus (511, 360, 0 à l'arrêt)", () => {
+  assert.equal(capBateau(120, 118, 10), 120);
+  assert.equal(capBateau(511, 200, 8), 200);
+  assert.equal(capBateau(undefined, 360, 8), null);
+  assert.equal(capBateau(0, 0, 0), null);
+  assert.equal(capBateau(0, undefined, undefined), null);
+  assert.equal(capBateau(0, 5, 6), 0); // vraiment cap au nord, en route
+  assert.equal(capBateau(undefined, 90, 0.1), null); // arrêté : la route ne veut rien dire
 });
