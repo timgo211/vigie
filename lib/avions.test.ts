@@ -6,7 +6,7 @@ import { avionsExemple } from "./exemple.ts";
 
 test("convertit un avion complet", () => {
   const [avion] = convertirAvions({
-    ac: [{ hex: "abc123", flight: "AFR12  ", r: "F-ABCD", t: "A320", lat: 48, lon: 2, alt_baro: 10000, gs: 300, track: 90 }],
+    ac: [{ hex: "abc123", flight: "AFR12  ", r: "F-ABCD", t: "A320", lat: 48, lon: 2, alt_baro: 10000, gs: 300, track: 90, baro_rate: -640, squawk: "1000" }],
   });
   assert.deepEqual(avion, {
     hex: "abc123",
@@ -18,6 +18,8 @@ test("convertit un avion complet", () => {
     altitude: 10000,
     vitesse: 300,
     cap: 90,
+    vitesseVerticale: -640,
+    squawk: "1000",
   });
 });
 

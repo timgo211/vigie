@@ -1,8 +1,17 @@
 // La fiche d'un avion, affichée quand on clique dessus.
+// Elle montre d'abord les infos en direct (adsb.lol), puis, quand elles
+// arrivent, les détails du vol (compagnie, départ, arrivée, photo…).
 import type { Avion } from "@/lib/avions.ts";
+import { distanceKm } from "@/lib/distance.ts";
+import { minutesRestantes, type Aeroport } from "@/lib/vol.ts";
+import type { DetailsVol } from "./Carte";
 
 type Props = {
   avion: Avion;
+  /** Détails du vol (null tant qu'ils chargent ou s'ils sont introuvables). */
+  vol: DetailsVol | null;
+  /** Distance jusqu'à l'aéroport d'arrivée, si on le connaît. */
+  distanceRestanteKm: number | null;
   surFermer: () => void;
   /** Est-ce un favori ? (étoile pleine) */
   favori: boolean;
@@ -10,16 +19,53 @@ type Props = {
 };
 
 /** Affiche une valeur, ou un tiret si elle est inconnue. */
-function ou(valeur: string | number | null, unite = ""): string {
-  if (valeur === null || valeur === "") return "—";
+function ou(valeur: string | number | null | undefined, unite = ""): string {
+  if (valeur === null || valeur === undefined || valeur === "") return "—";
   return typeof valeur === "number" ? `${Math.round(valeur).toLocaleString("fr-FR")}${unite}` : valeur;
 }
 
-export default function FicheAvion({ avion, surFermer, favori, surFavori }: Props) {
+/** "CDG" + "Paris" pour un aéroport. */
+function Escale({ aeroport, sens }: { aeroport: Aeroport | null | undefined; sens: string }) {
+  return (
+    <div className="vol-escale">
+      <span className="vol-code">{aeroport?.iata ?? aeroport?.icao ?? "?"}</span>
+      <span className="vol-ville">{aeroport ? (aeroport.ville ?? aeroport.nom) : sens}</span>
+    </div>
+  );
+}
+
+/** "1 h 25" à partir d'un nombre de minutes. */
+function duree(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`;
+}
+
+/** Montée, descente ou palier, d'après la vitesse verticale. */
+function tendance(vitesseVerticale: number | null): string {
+  if (vitesseVerticale === null) return "—";
+  if (vitesseVerticale > 300) return `↗ monte (${ou(vitesseVerticale, " ft/min")})`;
+  if (vitesseVerticale < -300) return `↘ descend (${ou(Math.abs(vitesseVerticale), " ft/min")})`;
+  return "→ en palier";
+}
+
+export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori }: Props) {
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
+  const infos = vol?.infos ?? null;
+  const reste = distanceRestanteKm !== null && avion.altitude !== "sol" ? minutesRestantes(distanceRestanteKm, avion.vitesse) : null;
+  const arriveeVers = reste !== null
+    ? new Date(Date.now() + reste * 60_000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+    : null;
+
+  // Avancement du vol : part de la distance déjà faite entre départ et arrivée.
+  let avancement: number | null = null;
+  if (infos?.depart && infos.arrivee && distanceRestanteKm !== null) {
+    const total = distanceKm(infos.depart, infos.arrivee);
+    if (total > 0) avancement = Math.min(1, Math.max(0, 1 - distanceRestanteKm / total));
+  }
 
   return (
-    <aside className="fiche" aria-label="Fiche de l'avion">
+    <aside className="fiche fiche-avion" aria-label="Fiche de l'avion">
       <button className="fiche-fermer" onClick={surFermer} aria-label="Fermer">×</button>
       <button
         className={`fiche-etoile ${favori ? "actif" : ""}`}
@@ -30,14 +76,49 @@ export default function FicheAvion({ avion, surFermer, favori, surFavori }: Prop
       >
         {favori ? "★" : "☆"}
       </button>
-      <h2>{avion.indicatif || "Indicatif inconnu"}</h2>
+      <h2>{avion.indicatif || avion.immatriculation || "Indicatif inconnu"}</h2>
+      {infos?.compagnie && <p className="fiche-note">{infos.compagnie}</p>}
+
+      {infos?.miniature && (
+        <a className="vol-photo" href={infos.photo ?? infos.miniature} target="_blank" rel="noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={infos.miniature} alt={`Photo de ${avion.immatriculation ?? "l'avion"}`} loading="lazy" />
+          <span>Photo : airport-data.com</span>
+        </a>
+      )}
+
+      {(infos?.depart || infos?.arrivee) && (
+        <div className="vol-route">
+          <Escale aeroport={infos.depart} sens="Départ" />
+          <div className="vol-barre" aria-label={avancement !== null ? `${Math.round(avancement * 100)} % du trajet` : undefined}>
+            <div style={{ width: `${Math.round((avancement ?? 0) * 100)}%` }} />
+            <span style={{ left: `${Math.round((avancement ?? 0.5) * 100)}%` }}>✈</span>
+          </div>
+          <Escale aeroport={infos.arrivee} sens="Arrivée" />
+        </div>
+      )}
+      {reste !== null && arriveeVers && (
+        <p className="fiche-note">
+          Arrivée estimée vers {arriveeVers} (dans {duree(reste)}, {ou(distanceRestanteKm, " km")} restants)
+        </p>
+      )}
+
       <dl>
-        <dt>Immatriculation</dt><dd>{ou(avion.immatriculation)}</dd>
-        <dt>Type</dt><dd>{ou(avion.type)}</dd>
         <dt>Altitude</dt><dd>{altitude}</dd>
-        <dt>Vitesse</dt><dd>{ou(avion.vitesse, " nœuds")}</dd>
+        <dt>Tendance</dt><dd>{avion.altitude === "sol" ? "—" : tendance(avion.vitesseVerticale)}</dd>
+        <dt>Vitesse</dt><dd>{ou(avion.vitesse, " nœuds")}{avion.vitesse ? ` (${ou(avion.vitesse * 1.852, " km/h")})` : ""}</dd>
         <dt>Cap</dt><dd>{ou(avion.cap, "°")}</dd>
+        <dt>Appareil</dt><dd>{infos?.modele ?? ou(avion.type)}</dd>
+        <dt>Immatriculation</dt><dd>{ou(avion.immatriculation)}</dd>
+        {infos?.proprietaire && (<><dt>Propriétaire</dt><dd>{infos.proprietaire}</dd></>)}
+        <dt>Transpondeur</dt><dd>{avion.squawk === "7700" ? "7700 (urgence)" : ou(avion.squawk)}</dd>
       </dl>
+      {vol && !infos?.depart && (
+        <p className="fiche-note">Départ et arrivée inconnus pour ce vol.</p>
+      )}
+      {infos?.arrivee && (
+        <p className="fiche-note fiche-petit">Pointillés : route directe jusqu'à l'arrivée, pas le plan de vol réel.</p>
+      )}
     </aside>
   );
 }
