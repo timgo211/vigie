@@ -1,7 +1,5 @@
 // Côté serveur : allumer (POST) ou arrêter (DELETE) la veille d'un téléphone.
-// Ce code tourne dans une fonction Netlify à part (netlify/functions/inscription-veille.mts)
-// et pas dans Next.js : dans le serveur Next.js de Netlify, Netlify Blobs
-// restait bloqué jusqu'au délai maximum (30 s), d'où « Le serveur ne répond pas ».
+// Adresse : /api/veille/inscription (app/api/veille/inscription/route.ts).
 import { veilleConfiguree } from "./push.ts";
 import { enregistrerVeille, supprimerVeille, type Abonnement } from "./stockage-veilles.ts";
 import { lireReglages } from "./veille.ts";
@@ -19,7 +17,7 @@ function lireAbonnement(brut: unknown): Abonnement | null {
 }
 
 export async function inscriptionVeille(requete: Request): Promise<Response> {
-  if (!veilleConfiguree()) return erreur("Les alertes appli fermée ne sont pas encore configurées sur le serveur.", 503);
+  if (!(await veilleConfiguree())) return erreur("Les alertes appli fermée ne sont pas encore configurées sur le serveur.", 503);
   const corps = await requete.json().catch(() => null);
 
   if (requete.method === "POST") {

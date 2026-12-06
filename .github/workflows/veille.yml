@@ -1,0 +1,22 @@
+# Toutes les 5 minutes : un tour de veille (alertes appli fermée) sur le site Render.
+# Cet appel garde aussi le serveur gratuit éveillé (Render l'endort après 15 min sans visite).
+# GitHub peut avoir quelques minutes de retard sur l'heure prévue : c'est normal.
+name: Veille
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Lancer un tour de veille
+        env:
+          SITE: ${{ vars.VIGIE_URL || 'https://vigie.onrender.com' }}
+        # Le serveur peut mettre jusqu'à une minute à se réveiller.
+        run: curl -fsS --retry 2 --retry-delay 20 --max-time 90 "$SITE/api/veille/tourner" || echo "Le site ne répond pas pour l'instant."
