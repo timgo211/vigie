@@ -1,6 +1,6 @@
 // Côté serveur : un tour de vérification de toutes les veilles.
-// Lancé toutes les 5 minutes par la tâche planifiée Netlify
-// (netlify/functions/veille.mts).
+// Lancé toutes les 5 minutes par GitHub Actions (.github/workflows/veille.yml),
+// qui appelle /api/veille/tourner.
 import { envoyerPush, veilleConfiguree } from "./push.ts";
 import { avionsAutour, bateauxAutour, trainsAutour } from "./sources-veille.ts";
 import { noterVus, oublierVeille, toutesLesVeilles } from "./stockage-veilles.ts";
@@ -9,7 +9,7 @@ import { suivreFavoris } from "./sources-favoris.ts";
 
 export async function verifierVeilles() {
   const bilan = { veilles: 0, notifications: 0, erreurs: 0 };
-  if (!veilleConfiguree()) return bilan;
+  if (!(await veilleConfiguree())) return bilan;
 
   for (const { nom, veille } of await toutesLesVeilles()) {
     bilan.veilles++;

@@ -99,7 +99,7 @@ export default function FicheGare({ gare, surFermer, replie, surReduire, surDepl
       )}
       {donnees?.departs && donnees.departs.length > 0 && (
         <p className="fiche-note fiche-petit">
-          Source : {donnees.source === "api-sncf" ? "API SNCF (départs officiels)" : "SNCF, données ouvertes (temps réel GTFS-RT)"}.
+          Source : {donnees.source === "api-sncf" ? "API SNCF / Navitia (départs officiels)" : "SNCF, données ouvertes (temps réel GTFS-RT)"}.
         </p>
       )}
       <Webcams latitude={gare.latitude} longitude={gare.longitude} />

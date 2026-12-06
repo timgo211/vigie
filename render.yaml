@@ -1,0 +1,37 @@
+# Hébergement de Vigie sur Render (offre gratuite).
+# Render lit ce fichier quand on crée le service avec « New → Blueprint ».
+# Les clés secrètes ne sont PAS ici : on les colle dans Render (Environment).
+services:
+  - type: web
+    name: vigie
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeploy: true
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Le serveur gratuit a 512 Mo de mémoire.
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=450
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      # Stockage des veilles (Upstash Redis, gratuit) : à coller depuis upstash.com.
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      # Clés gratuites des sources (facultatives : sans elles, la partie concernée est cachée).
+      - key: WINDY_WEBCAMS_KEY
+        sync: false
+      - key: GFW_TOKEN
+        sync: false
+      - key: SNCF_API_KEY
+        sync: false
+      # À défaut de clé SNCF : une clé Navitia (navitia.io) marche aussi.
+      - key: NAVITIA_API_KEY
+        sync: false

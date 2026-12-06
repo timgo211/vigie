@@ -19,13 +19,15 @@ const cacheSncf = new Map<string, { date: number; departs: Depart[] }>();
 
 /** Départs via l'API SNCF (null sans clé ou en cas de panne). */
 async function departsSncf(uic: string): Promise<Depart[] | null> {
-  const cle = process.env.SNCF_API_KEY;
+  // Clé de l'API SNCF, ou à défaut clé Navitia (même moteur, couverture « sncf »).
+  const cle = process.env.SNCF_API_KEY ?? process.env.NAVITIA_API_KEY;
   if (!cle) return null;
+  const base = process.env.SNCF_API_KEY ? "https://api.sncf.com/v1" : "https://api.navitia.io/v1";
   const enCache = cacheSncf.get(uic);
   if (enCache && Date.now() - enCache.date < CACHE_SNCF_MS) return enCache.departs;
   try {
     const r = await fetch(
-      `https://api.sncf.com/v1/coverage/sncf/stop_areas/stop_area:SNCF:${uic}/departures?count=15&data_freshness=realtime`,
+      `${base}/coverage/sncf/stop_areas/stop_area:SNCF:${uic}/departures?count=15&data_freshness=realtime`,
       { signal: AbortSignal.timeout(8_000), cache: "no-store", headers: { Authorization: `Basic ${Buffer.from(`${cle}:`).toString("base64")}` } },
     );
     if (!r.ok) throw new Error(`API SNCF : ${r.status}`);
