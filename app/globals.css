@@ -494,3 +494,46 @@ html.sombre .bandeau-dessin { background: rgba(17, 24, 39, 0.95); color: #f3f4f6
 .ciel-calques { position: absolute; top: 52px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; padding: 0 10px; }
 .ciel-calques button { font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgb(255 255 255 / 0.5); background: rgb(0 0 0 / 0.45); color: #fff; opacity: 0.6; }
 .ciel-calques button[aria-pressed="true"] { opacity: 1; background: rgb(37 99 235 / 0.8); border-color: #93c5fd; }
+
+/* ————— Boutons aux couleurs de Panier Perdu (même palette que Gabarit) —————
+   Fond #14161C, surfaces #1C1F28, bordures #2B2E37, texte #EDEAE3 / #A9A79E,
+   UNE seule couleur forte : l'ambre #E8A93B (survol #f0b850), erreur #e08080.
+   Les boutons gardent ces couleurs en thème clair comme en sombre. */
+:root {
+  --pp-fond: #14161C; --pp-surface: #1C1F28; --pp-bordure: #2B2E37;
+  --pp-texte: #EDEAE3; --pp-texte-2: #A9A79E; --pp-attenue: #6b6e78;
+  --pp-accent: #E8A93B; --pp-accent-survol: #f0b850; --pp-erreur: #e08080;
+}
+/* Bouton principal (Chercher) : l'accent ambre. */
+.recherche button, html.sombre .recherche button {
+  background: var(--pp-accent); color: var(--pp-fond); font-weight: 600;
+}
+.recherche button:hover, html.sombre .recherche button:hover { background: var(--pp-accent-survol); }
+.recherche button:disabled { background: var(--pp-bordure); color: var(--pp-texte-2); }
+/* Boutons-pastilles : surface sombre, texte clair. */
+.filtre, html.sombre .filtre,
+.espace-haut .filtre, .espace-panneau .filtre {
+  background: var(--pp-surface); border-color: var(--pp-bordure); color: var(--pp-texte-2);
+}
+.filtre:hover, html.sombre .filtre:hover { color: var(--pp-texte); border-color: var(--pp-attenue); }
+/* Bouton actif (calque affiché, mode choisi) : l'ambre. */
+.filtre.actif, html.sombre .filtre.actif,
+.filtre-autour.actif, html.sombre .filtre-autour.actif,
+.espace-haut .filtre.actif, .espace-panneau .filtre.actif {
+  background: var(--pp-accent); border-color: var(--pp-accent); color: var(--pp-fond);
+}
+/* Filtres détaillés en cours : contour ambre. */
+.filtre.filtre-plus-actif, html.sombre .filtre.filtre-plus-actif { border-color: var(--pp-accent); color: var(--pp-accent); }
+/* Voyant de panne : la couleur d'erreur. */
+.filtre-panne, html.sombre .filtre-panne { border-color: var(--pp-erreur); color: var(--pp-erreur); }
+/* Onglets des fiches : soulignés en ambre. */
+.onglets button.actif { border-bottom-color: var(--pp-accent); }
+/* Réalité augmentée : calques choisis en ambre. */
+.ciel-calques button { background: rgb(20 22 28 / 0.7); border-color: var(--pp-bordure); color: var(--pp-texte); }
+.ciel-calques button[aria-pressed="true"] { background: var(--pp-accent); border-color: var(--pp-accent); color: var(--pp-fond); }
+/* Contrôles de la carte (zoom, 3D, position) : même surface sombre. */
+.maplibregl-ctrl-group { background: var(--pp-surface) !important; border: 1px solid var(--pp-bordure); }
+.maplibregl-ctrl-group button + button { border-top-color: var(--pp-bordure) !important; }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.92) sepia(0.1); }
+html.sombre .maplibregl-ctrl-group button { filter: none; }
+.maplibregl-ctrl-group button { color: var(--pp-texte); }
