@@ -9,7 +9,7 @@
 // CAPTURE (fichier .png où garder les captures d'écran), GRILLE=1 (écran en lettres dans le journal).
 //
 // Les vraies tuiles de la carte ne sont pas utilisées : on fabrique de fausses tuiles avec une
-// halle de gare posée SUR la voie, 60 m devant le train, des maisons le long de la voie et une
+// voie à côté de la position estimée du train, une halle de gare posée SUR la voie, 60 m devant, des maisons le long de la voie et une
 // forêt traversée par la voie. (geojson-vt et vt-pbf viennent avec maplibre-gl.)
 // Le relief est faux lui aussi : un plateau à 180 m avec une colline devant, à droite. Si la
 // caméra restait au niveau de la mer, elle serait sous le sol et ne verrait plus le ciel.
@@ -23,7 +23,9 @@ const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
 // Le train de démonstration « demo-1 » (lib/exemple-trains.ts) : position et cap fixes.
 const CENTRE = [1.9261319686757468, 49.006250966891336];
 const CAP = 288.74;
-const VOIE = [[2.325, 48.876], [2.0, 48.99], [1.5, 49.1], [1.094, 49.449]];
+// Comme sur le terrain, la position estimée (d'après les horaires) n'est pas tout à fait sur les
+// rails : la vraie voie passe ECART m à gauche. La caméra doit s'y accrocher.
+const ECART = Number(process.env.ECART ?? 100);
 
 const M = 111_320;
 /** Point à `avant` m devant et `cote` m à droite du centre, dans la direction du cap. */
@@ -32,7 +34,10 @@ function decale(avant, cote) {
   const est = avant * Math.sin(a) + cote * Math.cos(a), nord = avant * Math.cos(a) - cote * Math.sin(a);
   return [CENTRE[0] + est / mLon, CENTRE[1] + nord / M];
 }
-const rect = (a0, a1, c0, c1) => [[decale(a0, c0), decale(a1, c0), decale(a1, c1), decale(a0, c1), decale(a0, c0)]];
+/** Pareil, mais `cote` est compté depuis la vraie voie. */
+const depuisVoie = (avant, cote) => decale(avant, cote - ECART);
+const VOIE = Array.from({ length: 41 }, (_, i) => depuisVoie(-10_000 + i * 500, 0));
+const rect = (a0, a1, c0, c1) => [[depuisVoie(a0, c0), depuisVoie(a1, c0), depuisVoie(a1, c1), depuisVoie(a0, c1), depuisVoie(a0, c0)]];
 const polygone = (proprietes, coordonnees) => ({ type: "Feature", properties: proprietes, geometry: { type: "Polygon", coordinates: coordonnees } });
 
 const batiments = [polygone({ render_height: 16 }, rect(60, 360, -30, 30))];

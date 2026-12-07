@@ -872,7 +872,7 @@ export default function Carte() {
       let ici = { longitude: lon, latitude: lat, cap };
       let altitudeTrain: number | null = null;
       if (trainCabine) {
-        ici = accrocherALaVoie({ longitude: lon, latitude: lat }, capObjet?.valeur ?? null, voiesProches(carte, lon, lat)) ?? ici;
+        ici = accrocherALaVoie({ longitude: lon, latitude: lat }, capObjet?.valeur ?? null, voiesProches(carte, lon, lat), VOIE.rayonAccrocheM, cabineTrain.current) ?? ici;
         altitudeTrain = altitudeCabine(reliefDevant(carte, ici), cabineTrain.current?.altitude ?? null);
         cabineTrain.current = { ...ici, altitude: altitudeTrain };
       } else {
