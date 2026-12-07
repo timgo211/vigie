@@ -67,27 +67,36 @@ let rate = "";
 try {
   await page.goto(`${URL_APPLI}/?train=demo-1&lat=${CENTRE[1]}&lon=${CENTRE[0]}`);
   await page.getByText(/Vue cockpit/).first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(3000); // la carte finit d'aller jusqu'au train
   await page.getByText(/Vue cockpit/).first().dispatchEvent("click");
   await page.getByText(/cockpit simulé/).first().waitFor({ timeout: 10_000 });
-  await page.waitForTimeout(8000);
-  const image = await page.screenshot({ path: process.env.CAPTURE || undefined });
   // Part de ciel bleu au milieu de l'écran, au-dessus de l'horizon : un mur ou un arbre devant
-  // le pare-brise la fait chuter.
-  const ciel = await page.evaluate(async (donnees) => {
-    const img = new Image();
-    img.src = "data:image/png;base64," + donnees;
-    await img.decode();
-    const c = document.createElement("canvas");
-    c.width = img.width; c.height = img.height;
-    const g = c.getContext("2d");
-    g.drawImage(img, 0, 0);
-    const x0 = Math.round(img.width * 0.35), y0 = Math.round(img.height * 0.08);
-    const px = g.getImageData(x0, y0, Math.round(img.width * 0.3), Math.round(img.height * 0.22)).data;
-    let bleu = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i + 2] > 180 && px[i + 2] > px[i] + 40 && px[i + 2] > px[i + 1] + 10) bleu++;
-    return bleu / (px.length / 4);
-  }, image.toString("base64"));
-  console.log(`Ciel visible devant le train : ${Math.round(ciel * 100)} %`);
+  // le pare-brise la fait chuter. On laisse à la caméra jusqu'à 25 s pour se mettre en place.
+  const mesurerCiel = async () => {
+    const image = await page.screenshot({ path: process.env.CAPTURE || undefined });
+    return page.evaluate(async (donnees) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + donnees;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const x0 = Math.round(img.width * 0.35), y0 = Math.round(img.height * 0.08);
+      const px = g.getImageData(x0, y0, Math.round(img.width * 0.3), Math.round(img.height * 0.22)).data;
+      let bleu = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i + 2] > 180 && px[i + 2] > px[i] + 40 && px[i + 2] > px[i + 1] + 10) bleu++;
+      return bleu / (px.length / 4);
+    }, image.toString("base64"));
+  };
+  const debut = Date.now();
+  await page.waitForTimeout(5000);
+  let ciel = await mesurerCiel();
+  while (ciel < 0.6 && Date.now() - debut < 25_000) {
+    await page.waitForTimeout(1500);
+    ciel = await mesurerCiel();
+  }
+  console.log(`Ciel visible devant le train : ${Math.round(ciel * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
   if (ciel < 0.6) rate = "la vue devant le train est bouchée";
 } catch (e) {
   rate = e.message.split("\n")[0];
