@@ -18,7 +18,10 @@ const CHROME = process.env.CHROME;
 const UA = { "User-Agent": "Vigie-sante/1.0 (+https://github.com/timgo211/vigie)" };
 
 const resultats = { site: URL_SITE, date: new Date().toISOString(), routes: [], sources: [] };
-const note = (texte) => console.log(`::notice title=Santé::${texte}`);
+// GitHub n'affiche que 10 notes par étape : on regroupe les lignes par partie.
+const lignes = [];
+const note = (texte) => { lignes.push(texte); console.log(texte); };
+const publier = (titre) => { if (lignes.length) console.log(`::notice title=${titre}::${lignes.join(" | ")}`); lignes.length = 0; };
 
 /** Un appel chronométré : statut, temps jusqu'à la réponse complète, taille. */
 async function chrono(url, options = {}) {
@@ -40,6 +43,8 @@ if (froid.statut !== 200) {
   console.error(`Le site ne répond pas (${froid.statut} ${froid.erreur ?? ""}).`);
   process.exit(1);
 }
+
+publier("Réveil");
 
 // --- 2. Routes de l'API (Paris, comme un téléphone qui ouvre la carte) ---
 const ZONE = "latMin=48.600&latMax=49.100&lonMin=1.900&lonMax=2.800";
@@ -73,8 +78,10 @@ try {
   const etat = JSON.parse(new TextDecoder().decode((await chrono(`${URL_SITE}/api/etat`)).corps));
   resultats.etat = etat;
   const liste = Array.isArray(etat.sources) ? etat.sources : Object.entries(etat).map(([id, e]) => ({ id, ...e }));
-  note(`Voyants : ${liste.map((s) => `${s.nom ?? s.id}=${s.etat ?? s.statut ?? (s.panne ? "panne" : "ok")}`).join(", ")}`);
+  note(`Voyants : ${liste.map((s) => `${s.id ?? s.nom}=${s.etat ?? "?"}${s.detail ? ` (${s.detail})` : ""}`).join(", ")}`);
 } catch { /* format inattendu */ }
+
+publier("Routes");
 
 // --- 3. Sources extérieures, appelées directement ---
 const SOURCES = [
@@ -88,9 +95,12 @@ const SOURCES = [
 ];
 for (const [nom, url] of SOURCES) {
   const r = await chrono(url, { delai: 15_000 });
-  resultats.sources.push({ nom, statut: r.statut, ms: r.ms, octets: r.octets, erreur: r.erreur });
-  note(`Source ${nom} : ${r.statut || r.erreur} en ${r.ms} ms (${Math.round(r.octets / 1024)} Ko)`);
+  const extrait = r.statut && r.statut !== 200 ? new TextDecoder().decode(r.corps).slice(0, 120).replace(/\s+/g, " ") : "";
+  resultats.sources.push({ nom, statut: r.statut, ms: r.ms, octets: r.octets, erreur: r.erreur, extrait });
+  note(`${nom} : ${r.statut || r.erreur} en ${r.ms} ms (${Math.round(r.octets / 1024)} Ko)${extrait ? " « " + extrait + " »" : ""}`);
 }
+
+publier("Sources");
 
 // --- 4. La page dans un Chrome de téléphone ---
 if (CHROME) {
@@ -127,4 +137,5 @@ if (CHROME) {
   await navigateur.close();
 }
 
+publier("Page");
 console.log(JSON.stringify(resultats, null, 1));
