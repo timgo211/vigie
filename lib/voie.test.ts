@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accrocherALaVoie, altitudeCabine, ecartCap, VOIE } from "./voie.ts";
+import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, ecartCap, enMetres, RAILS, VOIE } from "./voie.ts";
 
 const M = 111_320;
 const lat = 49;
@@ -75,4 +75,33 @@ test("accrocherALaVoie : reste sur la voie suivie au tour d'avant", () => {
   assert.ok(r && Math.abs((r.latitude - lat) * M - 50) < 0.01, "toujours celle à 50 m");
   const sans = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50]);
   assert.ok(sans && Math.abs((sans.latitude - lat) * M - 46) < 0.01, "sans tour d'avant : la plus proche");
+});
+
+/** Valeur d'une expression ["interpolate", ["exponential", 2], ["zoom"], z0, a, z1, b] au zoom z. */
+function auZoom(expression: unknown, z: number): number {
+  const [, , , z0, a, z1, b] = expression as [string, unknown, unknown, number, number, number, number];
+  const t = (2 ** (z - z0) - 1) / (2 ** (z1 - z0) - 1);
+  return a + (b - a) * t;
+}
+
+test("enMetres : vraie taille en pixels, et décalage négatif à gauche (le rail de gauche était au milieu)", () => {
+  const pixelsParMetre = (z: number, latitude: number) => 2 ** z / (78_271.517 * Math.cos((latitude * Math.PI) / 180));
+  for (const z of [15, 18.5, 20.7, 24]) {
+    assert.ok(Math.abs(auZoom(enMetres(1, 47), z) - pixelsParMetre(z, 47)) < 1e-9, `1 m au zoom ${z}`);
+    assert.ok(Math.abs(auZoom(enMetres(-DEMI_VOIE_M, 47), z) + auZoom(enMetres(DEMI_VOIE_M, 47), z)) < 1e-9, "gauche = −droite");
+    assert.ok(auZoom(enMetres(-DEMI_VOIE_M, 47), z) < 0, "à gauche");
+  }
+  // Minimum en pixels (rails jamais invisibles de loin).
+  assert.equal(auZoom(enMetres(RAILS.railM, 47, 0.6), 15), 0.6);
+});
+
+test("RAILS : voie normale à l'échelle", () => {
+  // Bords intérieurs des rails à 1,435 m l'un de l'autre.
+  assert.ok(Math.abs(2 * DEMI_VOIE_M - RAILS.railM - 1.435) < 1e-9);
+  assert.ok(RAILS.traverseM > 2 * DEMI_VOIE_M && RAILS.ballastM > RAILS.traverseM);
+  // Deux voies à 4,2 m d'axe en axe : les ballasts se touchent.
+  assert.ok(RAILS.ballastM >= 4.2);
+  // Traverses de 0,26 m tous les 0,6 m.
+  assert.ok(Math.abs(RAILS.traversesTirets[0] * RAILS.traverseM - 0.26) < 1e-9);
+  assert.ok(Math.abs((RAILS.traversesTirets[0] + RAILS.traversesTirets[1]) * RAILS.traverseM - 0.598) < 1e-9);
 });

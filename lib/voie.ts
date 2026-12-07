@@ -20,11 +20,44 @@ export const VOIE = {
   bonusMemeVoieM: 25,
   /** À moins de cette distance du prolongement de la voie d'avant, c'est la même voie. */
   memeVoieM: 2.5,
-  /** Hauteur des yeux du conducteur au-dessus des rails. */
-  hauteurYeuxM: 4.5,
+  /** Hauteur des yeux du conducteur au-dessus des rails (poste de conduite d'un TER, d'un TGV). */
+  hauteurYeuxM: 3,
   /** Points du relief regardés devant la cabine (pour ne pas s'enfoncer dans une pente). */
   devantM: [0, 15, 40] as const,
 };
+
+/**
+ * Dimensions réelles d'une voie normale (mètres), pour dessiner les rails à l'échelle.
+ * L'écartement (1,435 m) se mesure entre les bords intérieurs des deux rails ; le milieu de
+ * chaque rail est donc à (1,435 + 0,072) / 2 du milieu de la voie.
+ */
+export const RAILS = {
+  ecartementM: 1.435,
+  /** Largeur du champignon (le dessus) d'un rail UIC 60. */
+  railM: 0.072,
+  /** Longueur d'une traverse en béton. */
+  traverseM: 2.6,
+  /**
+   * Largeur du ballast (dessus et talus). Entre deux voies voisines (4 m à 4,5 m d'axe en axe),
+   * les deux ballasts se rejoignent, comme en vrai.
+   */
+  ballastM: 4.6,
+  /** Traverses : 0,26 m de large tous les 0,6 m (en multiples de la longueur d'une traverse). */
+  traversesTirets: [0.1, 0.13] as [number, number],
+} as const;
+
+/** Milieu de chaque rail, depuis le milieu de la voie (m). */
+export const DEMI_VOIE_M = (RAILS.ecartementM + RAILS.railM) / 2;
+
+/**
+ * Une longueur en mètres sur le terrain, convertie en pixels selon le zoom (expression MapLibre),
+ * à la latitude donnée. Négative = à gauche (pour line-offset). `minPx` : jamais plus fin que ça.
+ */
+export function enMetres(metres: number, latitude: number, minPx = 0): number {
+  const metresParPixelZ0 = 78_271.517 * Math.cos((latitude * Math.PI) / 180);
+  const px = (z: number) => Math.sign(metres) * Math.max(minPx, (Math.abs(metres) * 2 ** z) / metresParPixelZ0);
+  return ["interpolate", ["exponential", 2], ["zoom"], 15, px(15), 24, px(24)] as unknown as number;
+}
 
 export type PointCap = { longitude: number; latitude: number; cap: number };
 
