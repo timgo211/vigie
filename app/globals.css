@@ -267,6 +267,18 @@ html.sombre .fiche-partager { color: #9ca3af; }
 .stats-records dt { color: #6b7280; }
 .stats-records dd { margin: 0; font-weight: 600; }
 .stats-liste { margin: 0 0 8px; padding-left: 22px; font-size: 14px; }
+/* Noms touchables dans les statistiques (ouvrent une fiche). */
+.stats-lien { background: none; border: none; padding: 2px 0; font: inherit; color: #1d4ed8; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+html.sombre .stats-lien { color: #93c5fd; }
+.stats-rares { list-style: none; padding-left: 0; }
+.stats-rares li { padding: 3px 0; }
+.stats-retour { align-self: flex-start; box-shadow: none; margin-bottom: 6px; }
+.fiche-stats { display: flex; flex-direction: column; }
+.fiche-stats-titre { margin: 4px 0 0; font-size: 17px; line-height: 1.15; }
+.fiche-stats-rare { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: #b45309; }
+html.sombre .fiche-stats-rare { color: #E8A93B; }
+.fiche-stats-texte { margin: 8px 0 4px; font-size: 14px; line-height: 1.45; }
+.fiche-stats-liens { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 14px; }
 html.sombre .stats-chiffres div { background: #374151; }
 html.sombre .stats-chiffres span, html.sombre .stats-records dt { color: #9ca3af; }
 /* Bouton 3D dans les fiches. */
