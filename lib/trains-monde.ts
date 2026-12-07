@@ -10,6 +10,7 @@
 // Ce fichier ne contient que la logique (testable sans réseau).
 import { distanceKm } from "./distance.ts";
 import { capVers } from "./vol.ts";
+import { couleurLigne } from "./maquettes.ts";
 
 /** Un tronçon parcouru par un train entre deux arrêts. */
 export type SegmentTrain = {
@@ -30,6 +31,8 @@ export type SegmentTrain = {
   trace: [number, number][];
   /** true pour les transports urbains (bus, tram, métro…), qui ont leur propre filtre. */
   urbain?: boolean;
+  /** Couleur de la ligne (« #rrggbb »), si les horaires la donnent. */
+  couleur?: string;
 };
 
 /** Un train à sa position estimée maintenant. */
@@ -110,6 +113,7 @@ export function decoderTrace(texte: string, precision = 5): [number, number][] {
 }
 
 type SegmentBrut = {
+  routeColor?: string;
   trips?: { tripId?: string; displayName?: string; routeShortName?: string }[];
   mode?: string;
   from?: { name?: string };
@@ -136,6 +140,7 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
     if (Number.isNaN(depart) || Number.isNaN(arrivee) || arrivee <= depart) continue;
     const trace = decoderTrace(s.polyline, precision);
     if (trace.length < 2) continue;
+    const couleur = couleurLigne(s.routeColor);
     segments.push({
       id: voyage.tripId,
       nom: (voyage.displayName ?? voyage.routeShortName ?? "").trim() || "Train",
@@ -148,6 +153,7 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
       tempsReel: s.realTime === true,
       trace,
       ...(urbain ? { urbain: true } : {}),
+      ...(couleur ? { couleur } : {}),
     });
   }
   return segments;

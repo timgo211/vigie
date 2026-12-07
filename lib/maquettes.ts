@@ -5,7 +5,7 @@
 // Ce fichier ne contient que des calculs (testable sans carte).
 
 /** Le genre de maquette (et de cockpit) à afficher. */
-export type GenreMaquette = "ligne" | "leger" | "helico" | "train" | "cargo" | "voilier" | "bateau";
+export type GenreMaquette = "ligne" | "leger" | "helico" | "train" | "rer" | "metro" | "tram" | "bus" | "cargo" | "voilier" | "bateau";
 
 /** Le style de cockpit : pour les avions de ligne, Airbus (mini-manche) ou Boeing (volant). */
 export type StyleCockpit = "airbus" | "boeing" | "ligne" | "leger" | "helico" | "train" | "passerelle";
@@ -35,6 +35,35 @@ export function genreBateau(b: Bateauable): GenreMaquette {
   return "bateau";
 }
 
+type Roulant = { genre?: string; urbain?: boolean };
+
+/**
+ * Le genre de maquette d'un train ou d'un transport urbain (d'après son type en clair,
+ * lib/trains-monde.ts) : bus, tram, métro, RER (train de banlieue à étage) ou train.
+ */
+export function genreRoulant(t: Roulant): GenreMaquette {
+  switch (t.genre) {
+    case "Bus": case "Car": return "bus";
+    case "Tram": case "Funiculaire": case "Téléphérique": return "tram";
+    case "Métro": return "metro";
+    case "Navette fluviale": return "bateau";
+    case "Train de banlieue": return "rer";
+    default: return t.urbain ? "bus" : "train";
+  }
+}
+
+/** Couleur par défaut de chaque engin, quand la couleur de sa ligne n'est pas connue. */
+export const COULEUR_DEFAUT: Partial<Record<GenreMaquette, string>> = {
+  bus: "#16a34a", tram: "#0891b2", metro: "#2563eb", rer: "#7c3aed", train: "#a78bfa",
+};
+
+/** Couleur de ligne utilisable (« #RRGGBB » ou « RRGGBB », comme dans les horaires GTFS), sinon null. */
+export function couleurLigne(brute: unknown): string | null {
+  if (typeof brute !== "string") return null;
+  const m = /^#?([0-9a-f]{6})$/i.exec(brute.trim());
+  return m ? `#${m[1].toLowerCase()}` : null;
+}
+
 /** Le cockpit à dessiner pour un objet. */
 export function styleCockpit(genre: GenreMaquette, typeAvion?: string | null): StyleCockpit {
   if (genre === "ligne") {
@@ -44,6 +73,7 @@ export function styleCockpit(genre: GenreMaquette, typeAvion?: string | null): S
     return "ligne";
   }
   if (genre === "leger" || genre === "helico" || genre === "train") return genre;
+  if (genre === "rer" || genre === "metro" || genre === "tram" || genre === "bus") return "train";
   return "passerelle";
 }
 
@@ -96,6 +126,58 @@ export function pieces(genre: GenreMaquette, couleur: string): Piece[] {
       }
       return p;
     }
+    case "rer": { // 4 voitures à deux étages de 26 m (type MI09 / Z2N) : hautes, deux rangées de fenêtres
+      const p: Piece[] = [];
+      for (let i = 0; i < 4; i++) {
+        const y = 52 - i * 26.3;
+        const caisse = i === 0 ? [[-1.45, y - 26], [1.45, y - 26], [1.45, y - 2], [0.9, y], [-0.9, y], [-1.45, y - 2]] as [number, number][] : rect(-1.45, y, 1.45, y - 26);
+        p.push({ forme: caisse, bas: 0.3, haut: 1.4, couleur }); // bas de caisse : couleur de la ligne
+        p.push({ forme: caisse, bas: 1.4, haut: 4.3, couleur: blanc });
+        p.push({ forme: rect(-1.5, y - 2.5, 1.5, y - 23.5), bas: 1.6, haut: 2.3, couleur: sombre }); // fenêtres du bas
+        p.push({ forme: rect(-1.5, y - 2.5, 1.5, y - 23.5), bas: 3.0, haut: 3.8, couleur: sombre }); // fenêtres de l'étage
+      }
+      return p;
+    }
+    case "metro": { // 5 voitures de 15 m, bout plat, couleur de la ligne
+      const p: Piece[] = [];
+      for (let i = 0; i < 5; i++) {
+        const y = 38 - i * 15.6;
+        p.push({ forme: rect(-1.22, y, 1.22, y - 15), bas: 0.4, haut: 3.4, couleur });
+        p.push({ forme: rect(-1.26, y - 1, 1.26, y - 14), bas: 1.3, haut: 2.4, couleur: sombre }); // fenêtres
+        p.push({ forme: rect(-0.9, y - 1, 0.9, y - 14), bas: 3.4, haut: 3.6, couleur: gris }); // toit
+      }
+      p.push({ forme: rect(-1, 38, 1, 38.1), bas: 1.2, haut: 2.6, couleur: sombre }); // pare-brise
+      return p;
+    }
+    case "tram": { // 5 modules articulés (~33 m), nez arrondis, soufflets sombres, pantographe sur le toit
+      const p: Piece[] = [];
+      const modules = [[16.5, 9.5], [9, 3.4], [2.9, -2.9], [-3.4, -9], [-9.5, -16.5]];
+      modules.forEach(([avant, arriere], i) => {
+        const nez = i === 0 ? 1.5 : 0, queue = i === 4 ? 1.5 : 0;
+        const caisse: [number, number][] = [[-1.2, arriere + queue], [-0.7, arriere], [0.7, arriere], [1.2, arriere + queue], [1.2, avant - nez], [0.7, avant], [-0.7, avant], [-1.2, avant - nez]];
+        p.push({ forme: caisse, bas: 0.3, haut: 3.3, couleur });
+        p.push({ forme: rect(-1.24, avant - nez - 0.2, 1.24, arriere + queue + 0.2), bas: 1.0, haut: 2.6, couleur: sombre }); // grandes vitres
+        if (i < 4) p.push({ forme: rect(-1.1, arriere, 1.1, modules[i + 1][0]), bas: 0.4, haut: 3.1, couleur: sombre }); // soufflet
+      });
+      p.push({ forme: rect(-0.8, 6.5, 0.8, 4.5), bas: 3.3, haut: 3.6, couleur: gris }); // équipements de toit
+      p.push({ forme: rect(-0.7, 1.2, 0.7, 0.9), bas: 3.3, haut: 4.6, couleur: sombre }); // pantographe
+      p.push({ forme: rect(-0.9, 1.3, 0.9, 0.8), bas: 4.6, haut: 4.75, couleur: sombre });
+      return p;
+    }
+    case "bus": { // 12 m, court et trapu, toit blanc avec la climatisation, roues noires
+      const noir = "#0f172a";
+      return [
+        { forme: rect(-1.27, -6, 1.27, 6), bas: 0.35, haut: 3.0, couleur },
+        { forme: rect(-1.3, -5.4, 1.3, 4.6), bas: 1.25, haut: 2.6, couleur: sombre }, // vitres
+        { forme: rect(-1.15, 6, 1.15, 6.08), bas: 1.0, haut: 2.8, couleur: noir }, // pare-brise
+        { forme: rect(-1.27, -6, 1.27, 6), bas: 3.0, haut: 3.1, couleur: blanc }, // toit
+        { forme: rect(-0.9, -3.5, 0.9, 1.5), bas: 3.1, haut: 3.45, couleur: blanc }, // climatisation
+        { forme: rect(-1.32, 3.3, -1.0, 4.4), bas: 0, haut: 0.95, couleur: noir }, // roues
+        { forme: rect(1.0, 3.3, 1.32, 4.4), bas: 0, haut: 0.95, couleur: noir },
+        { forme: rect(-1.32, -3.6, -1.0, -2.5), bas: 0, haut: 0.95, couleur: noir },
+        { forme: rect(1.0, -3.6, 1.32, -2.5), bas: 0, haut: 0.95, couleur: noir },
+      ];
+    }
     case "cargo": // ~150 m, château à l'arrière, conteneurs
       return [
         { forme: [[-11, -70], [11, -70], [11, 55], [0, 78], [-11, 55]], bas: 0, haut: 10, couleur: sombre }, // coque
@@ -120,7 +202,15 @@ export function pieces(genre: GenreMaquette, couleur: string): Piece[] {
 }
 
 /** Longueur réelle approximative de chaque maquette (m), pour l'agrandir quand on dézoome. */
-export const LONGUEUR: Record<GenreMaquette, number> = { ligne: 40, leger: 8, helico: 12, train: 60, cargo: 90, voilier: 12, bateau: 15 };
+export const LONGUEUR: Record<GenreMaquette, number> = {
+  ligne: 40, leger: 8, helico: 12, train: 60, rer: 105, metro: 77, tram: 33, bus: 12, cargo: 90, voilier: 12, bateau: 15,
+};
+
+/**
+ * Taille minimale à l'écran (en pixels) des maquettes des autres engins : un bus reste plus petit
+ * qu'un tram, lui-même plus court qu'un métro ou un RER, comme en vrai.
+ */
+export const PIXELS_MIN: Partial<Record<GenreMaquette, number>> = { bus: 20, tram: 32, metro: 40, rer: 44 };
 
 /**
  * Combien agrandir la maquette pour qu'elle fasse au moins `pixels` à l'écran

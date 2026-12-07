@@ -74,7 +74,7 @@ export function alertesExemple(maintenant = Date.now()): Uint8Array {
   })).finish();
 }
 
-/** Deux trains d'exemple en mouvement (mode démo, sans réseau). */
+/** Deux trains et un bus d'exemple en mouvement (mode démo, sans réseau). */
 export function segmentsExemple(maintenant = Date.now()): import("./trains-monde.ts").SegmentTrain[] {
   const debut = maintenant - 20 * 60_000;
   return [
@@ -87,6 +87,12 @@ export function segmentsExemple(maintenant = Date.now()): import("./trains-monde
       id: "demo-2", nom: "IC 3301", genre: "Grandes lignes", depuis: "Le Havre", vers: "Paris Saint-Lazare",
       depart: debut, arrivee: debut + 120 * 60_000, retardMin: 0, tempsReel: false,
       trace: [[0.125, 49.493], [0.6, 49.5], [1.094, 49.449], [2.325, 48.876]],
+    },
+    {
+      // Un bus dans Paris (boulevard Saint-Michel, vers le nord), pour le cockpit en ville.
+      id: "demo-bus", nom: "38", genre: "Bus", depuis: "Port-Royal", vers: "Gare du Nord",
+      depart: maintenant - 3 * 60_000, arrivee: maintenant + 8 * 60_000, retardMin: 0, tempsReel: true,
+      trace: [[2.3383, 48.8396], [2.3417, 48.8487], [2.3451, 48.8578]], urbain: true, couleur: "#e2007a",
     },
   ];
 }

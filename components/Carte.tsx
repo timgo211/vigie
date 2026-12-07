@@ -18,7 +18,7 @@ import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Pr
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { CLE_ECONOMIE, intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
-import { couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir } from "@/lib/cabine.ts";
+import { COULOIR, COULOIR_VILLE, couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir, type ReglageCouloir } from "@/lib/cabine.ts";
 import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, enMetres, RAILS, VOIE } from "@/lib/voie.ts";
 import { DOUCEUR_RECUE, DOUCEUR_TRAIN, imagesCockpit, predire, PROLONGER_MAX_MS, rapprocher, type Camera, type Suivi } from "@/lib/pilote.ts";
 import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
@@ -60,7 +60,7 @@ import Recherche, { type Resultat } from "./Recherche";
 import Cockpit, { type InfosCockpit } from "./Cockpit";
 import HistoriqueTrajets from "./HistoriqueTrajets";
 import { noterPosition, type Carnet } from "@/lib/carnet.ts";
-import { agrandissement, genreAvion, genreBateau, maquette, styleCockpit, type GenreMaquette } from "@/lib/maquettes.ts";
+import { agrandissement, COULEUR_DEFAUT, genreAvion, genreBateau, genreRoulant, maquette, PIXELS_MIN, styleCockpit, type GenreMaquette } from "@/lib/maquettes.ts";
 
 // La vue Espace (three.js) est lourde : on ne la charge que quand on l'ouvre.
 const Espace = dynamic(() => import("./Espace"), { ssr: false });
@@ -125,7 +125,12 @@ const CALQUE_DU_GENRE = { avion: "avions", bateau: "bateaux", gare: "trains", tr
 function genreObjet(o: Avion | Bateau | Train): GenreMaquette {
   if ("hex" in o) return genreAvion(o);
   if ("mmsi" in o) return genreBateau(o);
-  return "train";
+  return genreRoulant(o);
+}
+
+/** Couleur d'un train, bus, tram ou métro : celle de sa ligne si on la connaît. */
+function couleurRoulant(t: Train, genre: GenreMaquette): string {
+  return t.couleur ?? COULEUR_DEFAUT[genre] ?? "#a78bfa";
 }
 
 /** Un cap : annoncé par l'engin, ou déduit de ses deux dernières positions (estime). */
@@ -431,15 +436,18 @@ let couloirFiltre: Couloir | null = null;
  * En économie de batterie : pas de bâtiments en cabine (plus léger).
  * `position` null : on sort de la cabine, tout redevient normal.
  */
-function batimentsCabine(carte: CarteMapLibre, position: { longitude: number; latitude: number; cap: number } | null) {
+function batimentsCabine(
+  carte: CarteMapLibre, position: { longitude: number; latitude: number; cap: number } | null,
+  reglage: ReglageCouloir = COULOIR, trace?: [number, number][] | null,
+) {
   const couches = ["batiments-3d", "toits-3d"].filter((id) => carte.getLayer(id));
   if (!position) {
     if (couloirFiltre) for (const id of couches) carte.setFilter(id, null);
     couloirCabine = couloirFiltre = null;
     return;
   }
-  if (couloirARefaire(couloirCabine, position.longitude, position.latitude, position.cap)) {
-    couloirCabine = couloirDevant(position.longitude, position.latitude, position.cap);
+  if (couloirARefaire(couloirCabine, position.longitude, position.latitude, position.cap, reglage)) {
+    couloirCabine = couloirDevant(position.longitude, position.latitude, position.cap, reglage, trace);
   }
   if (!detail3D) {
     for (const id of couches) carte.setLayoutProperty(id, "visibility", "none");
@@ -451,6 +459,40 @@ function batimentsCabine(carte: CarteMapLibre, position: { longitude: number; la
     const filtre = filtreHorsCouloir(couloirCabine) as FilterSpecification;
     for (const id of couches) carte.setFilter(id, filtre);
   }
+}
+
+/** Nos propres couches posées sur les tuiles de la carte (elles restent en cabine). */
+const NOS_COUCHES = new Set(["batiments-3d", "toits-3d", "arbres-3d", ...COUCHES_RAILS]);
+/** Couches du fond de carte cachées en cabine, et couleur du fond d'origine (pour tout remettre). */
+let fondCache: { couches: string[]; fond: { id: string; couleur: unknown } | null } | null = null;
+/** Couleur du sol en cabine, là où les photos aériennes ne sont pas (encore) arrivées : un vert-gris de terrain. */
+const SOL_CABINE = "#465a3c";
+
+/**
+ * Fond de carte dans une cabine au sol (train, bus, tram, bateau). Les routes, les voies
+ * (même en tunnel), les bâtiments à plat et les noms du fond de carte étaient dessinés PAR-DESSUS
+ * les photos aériennes : en ville, la nuit, des pâtés de maisons noirs, des rails sous un bus
+ * (le RER sous le boulevard), et des noms de rues couchés au sol, étirés et répétés
+ * (« DENISDENIS… »). En cabine, seul le sol en photo reste, avec nos bâtiments, arbres et rails.
+ * `oui` false : on remet le fond de carte comme avant.
+ */
+function fondCabine(carte: CarteMapLibre, oui: boolean) {
+  if (oui) {
+    if (fondCache) return;
+    const tuiles = Object.entries(carte.getStyle().sources).find(([, src]) => src.type === "vector")?.[0];
+    const couches = carte.getStyle().layers
+      .filter((c) => "source" in c && c.source === tuiles && !NOS_COUCHES.has(c.id) && c.layout?.visibility !== "none")
+      .map((c) => c.id);
+    for (const id of couches) carte.setLayoutProperty(id, "visibility", "none");
+    const fond = carte.getStyle().layers.find((c) => c.type === "background");
+    fondCache = { couches, fond: fond ? { id: fond.id, couleur: carte.getPaintProperty(fond.id, "background-color") } : null };
+    if (fond) carte.setPaintProperty(fond.id, "background-color", SOL_CABINE);
+    return;
+  }
+  if (!fondCache) return;
+  for (const id of fondCache.couches) if (carte.getLayer(id)) carte.setLayoutProperty(id, "visibility", "visible");
+  if (fondCache.fond && carte.getLayer(fondCache.fond.id)) carte.setPaintProperty(fondCache.fond.id, "background-color", fondCache.fond.couleur);
+  fondCache = null;
 }
 
 /**
@@ -520,6 +562,8 @@ function hauteurSol(carte: CarteMapLibre, longitude: number, latitude: number): 
 type Pilote = {
   /** train : cabine d'un train (rails, relief) ; sol : bateau, bus, tram ; avion : poste de pilotage. */
   mode: "train" | "sol" | "avion";
+  /** Bus, tram ou métro en ville : bâtiments cachés seulement sur le trajet (lib/cabine.ts, COULOIR_VILLE). */
+  ville: boolean;
   hauteurYeuxM: number;
   suivi: Suivi;
   altitudeAvionM: number;
@@ -897,6 +941,7 @@ export default function Carte() {
     if (vueDemarree.current && vueDemarree.current !== vue) {
       vueDemarree.current = null;
       batimentsCabine(carte, null);
+      fondCabine(carte, false);
       montrerRails(carte, false);
       cabineTrain.current = pilote.current = cameraCockpit.current = null;
       source()?.setData({ type: "FeatureCollection", features: [] });
@@ -918,8 +963,11 @@ export default function Carte() {
     // le relief (avec la profondeur des fonds marins) mettait la caméra sous la
     // surface ; et en ville, il n'apporte rien. La carte reste plate et nette.
     const cockpitAuSol = vue === "cockpit" && !("hex" in objet3d);
-    // Cabine d'un train (pas d'un bus ni d'un tram) : rails dessinés et relief réel sous le train.
-    const trainCabine = cockpitAuSol && "genre" in objet3d && "depuis" in objet3d && !("urbain" in objet3d && objet3d.urbain);
+    // Cabine d'un engin sur rails (train, RER, tram) : rails dessinés et relief réel dessous.
+    // Pas pour un bus, ni pour un métro (le plus souvent en tunnel, sous la rue).
+    const urbain = "urbain" in objet3d && objet3d.urbain === true;
+    const genreEngin = "genre" in objet3d && "depuis" in objet3d ? genreRoulant(objet3d) : null;
+    const trainCabine = cockpitAuSol && genreEngin !== null && (!urbain || genreEngin === "tram");
     montrerDecor3D(carte, true, !cockpitAuSol || trainCabine);
     const ACCENT = ACCENT_RELIEF;
 
@@ -981,6 +1029,8 @@ export default function Carte() {
           carte.getLayer("rails-ballast") ? "rails-ballast" : carte.getStyle().layers.find((c) => c.type === "symbol")?.id);
       }
       montrerPhotos(carte, true);
+      // Au sol, le fond de carte (routes, noms, voies en tunnel) ne doit pas recouvrir les photos.
+      fondCabine(carte, cockpitAuSol);
       // En cockpit, les forêts en bloc sont remplacées par des arbres un par un ;
       // les bâtiments restent, avec leurs façades en mode détaillé (sauf ceux sur la voie, en cabine).
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
@@ -1000,7 +1050,9 @@ export default function Carte() {
         : ("vitesseKmh" in objet3d && typeof objet3d.vitesseKmh === "number" ? objet3d.vitesseKmh / 3.6 : null);
       pilote.current = {
         mode: trainCabine ? "train" : cockpitAuSol ? "sol" : "avion",
-        hauteurYeuxM: trainCabine ? VOIE.hauteurYeuxM : estTrain ? 6 : 14,
+        ville: urbain,
+        // Yeux du conducteur : 3 m dans un train ou un tram, 2,4 m dans un bus, 14 m sur une passerelle.
+        hauteurYeuxM: trainCabine ? VOIE.hauteurYeuxM : genreEngin === "bus" ? 2.4 : estTrain ? 3 : 14,
         suivi: { longitude: lon, latitude: lat, cap: capObjet?.valeur ?? null, vitesseMs, quand: maintenant, troncons },
         altitudeAvionM: altitudeM,
         vitesseVerticaleMs: estAvion && typeof objet3d.vitesseVerticale === "number" ? objet3d.vitesseVerticale * 0.00508 : 0, // pieds/min → m/s
@@ -1026,7 +1078,7 @@ export default function Carte() {
     // agrandie quand on est loin pour rester bien visible.
     const genre = genreObjet(objet3d);
     const echelle = agrandissement(genre, premiereFois ? zoom3d : carte.getZoom(), lat);
-    const couleur = estAvion ? "#f59e0b" : estTrain ? "#7c3aed" : "#0d9488";
+    const couleur = estAvion ? "#f59e0b" : "mmsi" in objet3d ? "#0d9488" : couleurRoulant(objet3d, genre);
     const traits: GeoJSON.Feature[] = [
       // Pour un avion : un fil du sol jusqu'à lui, pour voir où il est.
       ...(estAvion && h > 0 ? [{ type: "Feature", properties: { bas: 0, haut: h, couleur: "#94a3b8" }, geometry: carre(lon, lat, 0.4 * echelle) } as GeoJSON.Feature] : []),
@@ -1079,7 +1131,11 @@ export default function Carte() {
       const altitudeMin = cible.camera.altitude - (p.mode === "avion" ? 20 : 0.5);
       const camera = rapprocher(cameraCockpit.current, cible.camera, dt, p.mode === "train" || p.suivi.troncons?.length ? DOUCEUR_TRAIN : DOUCEUR_RECUE, altitudeMin);
       cameraCockpit.current = camera;
-      if (p.mode !== "avion") batimentsCabine(carte, camera);
+      if (p.mode !== "avion") {
+        const maintenant = Date.now();
+        const troncon = p.suivi.troncons?.find((t) => maintenant >= t.depart && maintenant <= t.arrivee) ?? p.suivi.troncons?.[0];
+        batimentsCabine(carte, camera, p.ville ? COULOIR_VILLE : COULOIR, p.ville ? troncon?.trace : null);
+      }
       placerCockpit(carte, camera, cible.pitch, cible.sol + (camera.altitude - cible.camera.altitude), 0);
     };
     image = requestAnimationFrame(pas);
@@ -1672,8 +1728,8 @@ export default function Carte() {
       // Altitude au-dessus du relief affiché (accentué ×1,5) pour les avions.
       const sol = carte.queryTerrainElevation([o.longitude, o.latitude]) ?? 0;
       const base = estAvion && typeof o.altitude === "number" ? Math.max(0, o.altitude * 0.3048 - sol / ACCENT_RELIEF) : 0;
-      const couleur = estAvion ? "#fbbf24" : "mmsi" in o ? "#2dd4bf" : o.urbain ? "#db2777" : "#a78bfa";
-      return maquette(genre, o.longitude, o.latitude, o.cap ?? 0, base, agrandissement(genre, zoom, o.latitude, 40), couleur);
+      const couleur = estAvion ? "#fbbf24" : "mmsi" in o ? "#2dd4bf" : couleurRoulant(o, genre);
+      return maquette(genre, o.longitude, o.latitude, o.cap ?? 0, base, agrandissement(genre, zoom, o.latitude, PIXELS_MIN[genre] ?? 40), couleur);
     });
     source.setData({ type: "FeatureCollection", features });
   }, [vue, objet3d, avionsVisibles, bateauxVisibles, trainsVisibles, carteChargee]);

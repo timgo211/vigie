@@ -24,7 +24,7 @@ test("convertirSegments garde les trains (et marque les bus comme urbains), calc
       departure: "2026-12-06T12:05:00Z", arrival: "2026-12-06T14:05:00Z",
       scheduledDeparture: "2026-12-06T12:00:00Z", realTime: true, polyline: "_p~iF~ps|U_ulLnnqC",
     },
-    { trips: [{ tripId: "bus" }], mode: "BUS", departure: "2026-12-06T12:00:00Z", arrival: "2026-12-06T13:00:00Z", polyline: "_p~iF~ps|U_ulLnnqC" },
+    { trips: [{ tripId: "bus" }], mode: "BUS", routeColor: "FF7E2E", departure: "2026-12-06T12:00:00Z", arrival: "2026-12-06T13:00:00Z", polyline: "_p~iF~ps|U_ulLnnqC" },
   ]);
   assert.equal(segments.length, 2);
   assert.equal(segments[0].retardMin, 5);
@@ -32,6 +32,8 @@ test("convertirSegments garde les trains (et marque les bus comme urbains), calc
   assert.equal(segments[0].urbain, undefined);
   assert.equal(segments[1].genre, "Bus");
   assert.equal(segments[1].urbain, true);
+  assert.equal(segments[1].couleur, "#ff7e2e");
+  assert.equal(segments[0].couleur, undefined);
   const trains = trainsMaintenant(segments.filter((s) => !s.urbain), Date.parse("2026-12-06T13:05:00Z"));
   assert.equal(trains.length, 1);
   assert.equal(trainsMaintenant(segments, Date.parse("2026-12-06T15:00:00Z")).length, 0);
