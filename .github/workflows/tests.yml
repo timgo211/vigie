@@ -19,3 +19,18 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      # Test de bout en bout : l'appli en mode démo, puis le cockpit d'un train dans Chrome.
+      - name: Cockpit d'un train
+        run: |
+          ADSB_DEMO=1 AIS_DEMO=1 TRAINS_DEMO=1 PORT=3005 npm start > serveur.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://localhost:3005/ > /dev/null && break; sleep 1; done
+          CAPTURE=cockpit-train.png npm run test:cockpit
+      # Les captures d'écran du test et le journal du serveur, pour comprendre un échec.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-train
+          path: |
+            cockpit-train*.png
+            serveur.log
+          if-no-files-found: ignore

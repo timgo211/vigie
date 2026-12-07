@@ -4,7 +4,7 @@
 // (la carte a besoin de la fenêtre, de la géolocalisation, etc.).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Map as CarteMapLibre, GeoJSONSource } from "maplibre-gl";
+import type { Map as CarteMapLibre, FilterSpecification, GeoJSONSource, MapGeoJSONFeature } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
@@ -17,7 +17,8 @@ import { ajouterHistorique } from "@/lib/historique.ts";
 import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
-import { arbresVersGeoJSON, DETAIL_ARBRES, planterArbres, type Vegetation } from "@/lib/arbres.ts";
+import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
+import { couloirARefaire, couloirDevant, filtreHorsCouloir, type Couloir } from "@/lib/cabine.ts";
 import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
@@ -321,7 +322,8 @@ function ajouterDecor3D(carte: CarteMapLibre) {
   }
   // Arbres un par un (calculés autour de la caméra, voir l'étape « Arbres » plus bas).
   if (!carte.getSource("arbres-vie")) {
-    carte.addSource("arbres-vie", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    // maxzoom 16 : des tuiles de 600 m suffisent pour des arbres, et le calcul reste léger.
+    carte.addSource("arbres-vie", { type: "geojson", maxzoom: 16, data: { type: "FeatureCollection", features: [] } });
     carte.addLayer({
       id: "arbres-vie", type: "fill-extrusion", source: "arbres-vie", minzoom: 13,
       paint: {
@@ -364,6 +366,40 @@ function appliquerDetail3D(carte: CarteMapLibre) {
   carte.setPaintProperty("batiments-3d", "fill-extrusion-pattern", detail3D ? EXPRESSION_FACADE : undefined);
   const visibles = carte.getLayoutProperty("batiments-3d", "visibility") !== "none";
   if (carte.getLayer("toits-3d")) carte.setLayoutProperty("toits-3d", "visibility", visibles && detail3D ? "visible" : "none");
+}
+
+/** Le couloir que suit l'engin quand on est dans sa cabine (null hors de la cabine), et celui du filtre des bâtiments. */
+let couloirCabine: Couloir | null = null;
+let couloirFiltre: Couloir | null = null;
+
+/**
+ * Bâtiments dans la cabine d'un train, d'un bateau ou d'un bus. La caméra est à quelques mètres
+ * du sol : une gare, une halle ou un abri de quai posé sur la voie devenait un mur devant le
+ * pare-brise (c'est ce qui « cassait » le cockpit des trains). On cache les bâtiments proches du
+ * couloir que suit l'engin (lib/cabine.ts) ; les autres restent, avec leurs façades.
+ * En économie de batterie : pas de bâtiments en cabine (plus léger).
+ * `position` null : on sort de la cabine, tout redevient normal.
+ */
+function batimentsCabine(carte: CarteMapLibre, position: { longitude: number; latitude: number; cap: number } | null) {
+  const couches = ["batiments-3d", "toits-3d"].filter((id) => carte.getLayer(id));
+  if (!position) {
+    if (couloirFiltre) for (const id of couches) carte.setFilter(id, null);
+    couloirCabine = couloirFiltre = null;
+    return;
+  }
+  if (couloirARefaire(couloirCabine, position.longitude, position.latitude, position.cap)) {
+    couloirCabine = couloirDevant(position.longitude, position.latitude, position.cap);
+  }
+  if (!detail3D) {
+    for (const id of couches) carte.setLayoutProperty(id, "visibility", "none");
+    return;
+  }
+  // Changer le filtre fait relire les tuiles : seulement quand le couloir a changé.
+  if (couloirFiltre !== couloirCabine && couloirCabine) {
+    couloirFiltre = couloirCabine;
+    const filtre = filtreHorsCouloir(couloirCabine) as FilterSpecification;
+    for (const id of couches) carte.setFilter(id, filtre);
+  }
 }
 
 /** Montre ou cache la carte 3D (relief, bâtiments, forêts). */
@@ -420,6 +456,8 @@ export default function Carte() {
   const [statsOuvert, setStatsOuvert] = useState(false);
   // Vue spéciale de l'élément choisi : 3D de l'extérieur, ou cockpit (à bord).
   const [vue, setVue] = useState<"3d" | "cockpit" | null>(null);
+  const vueRef = useRef(vue);
+  vueRef.current = vue;
   const [ciel, setCiel] = useState(false);
   const [espace, setEspace] = useState(false);
   const espaceRef = useRef(false);
@@ -673,6 +711,7 @@ export default function Carte() {
     // Quitter la vue (ou changer de vue) : tout remettre comme avant.
     if (vueDemarree.current && vueDemarree.current !== vue) {
       vueDemarree.current = null;
+      batimentsCabine(carte, null);
       source()?.setData({ type: "FeatureCollection", features: [] });
       if (carte.getLayer("satellite")) carte.setLayoutProperty("satellite", "visibility", "none");
       // Le décor 3D reste si la carte est en mode 3D (bouton 2D / 3D).
@@ -739,10 +778,11 @@ export default function Carte() {
       }
       carte.setLayoutProperty("satellite", "visibility", "visible");
       // En cockpit, les forêts en bloc sont remplacées par des arbres un par un ;
-      // les bâtiments restent, avec leurs façades en mode détaillé.
+      // les bâtiments restent, avec leurs façades en mode détaillé (sauf ceux sur la voie, en cabine).
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
       if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", "visible");
       appliquerDetail3D(carte);
+      batimentsCabine(carte, cockpitAuSol ? { longitude: lon, latitude: lat, cap } : null);
       if (cockpitAuSol) {
         // Caméra DANS la cabine (poste de conduite, passerelle) : on se place à la
         // position de l'engin, à hauteur des yeux, et on regarde droit devant vers
@@ -1330,13 +1370,18 @@ export default function Carte() {
     document.addEventListener("visibilitychange", auRetour);
     // Quand l'utilisateur a fini de déplacer la carte, on recharge tout de suite
     // la nouvelle zone sans attendre le prochain tour.
+    // Sauf en vue 3D ou cockpit : là, c'est l'appli qui déplace la caméra pour suivre l'engin.
+    // Recharger à chaque fin de mouvement relançait la caméra, qui finissait un nouveau
+    // mouvement… : une boucle sans fin de chargements, et une caméra qui n'arrivait jamais
+    // dans la cabine (elle descendait pendant 15 s). Le tour normal (5 s) suffit.
     const carte = carteRef.current;
-    carte?.on("moveend", rafraichir);
+    const finDeMouvement = () => { if (!vueRef.current) rafraichir(); };
+    carte?.on("moveend", finDeMouvement);
     return () => {
       actif = false;
       clearTimeout(minuteur);
       document.removeEventListener("visibilitychange", auRetour);
-      carte?.off("moveend", rafraichir);
+      carte?.off("moveend", finDeMouvement);
     };
   }, [carteChargee, rafraichir]);
 
@@ -1626,7 +1671,9 @@ export default function Carte() {
   }, [detaille, carteChargee]);
 
   // 5 quater. Arbres un par un autour de la caméra, en vue 3D, en cockpit et sur la carte 3D.
-  // Recalculés seulement quand la caméra s'est déplacée (au plus toutes les 3 s).
+  // Recalculés seulement quand la caméra s'est déplacée (150 m, au plus toutes les 3 s ;
+  // en cabine, où l'engin avance vite : 400 m et 6 s). Le calcul a un temps limité, pour ne
+  // jamais figer le téléphone (c'est ce qui bloquait le cockpit des trains).
   const arbresActifs = carteChargee && (vue !== null || carte3d);
   useEffect(() => {
     const carte = carteRef.current;
@@ -1641,24 +1688,43 @@ export default function Carte() {
         dernier = null;
         return;
       }
+      const enCabine = couloirCabine !== null;
       const bouge = !dernier || dernier.detail !== detaille
-        || Math.hypot((centre.lng - dernier.lon) * 76_000, (centre.lat - dernier.lat) * 111_000) > 150;
-      if (!bouge || Date.now() - quand < 3000) return;
+        || Math.hypot((centre.lng - dernier.lon) * 76_000, (centre.lat - dernier.lat) * 111_000) > (enCabine ? 400 : 150);
+      if (!bouge || Date.now() - quand < (enCabine ? 6000 : 3000)) return;
       quand = Date.now();
       dernier = { lon: centre.lng, lat: centre.lat, detail: detaille };
       const tuiles = Object.entries(carte.getStyle().sources).find(([, src]) => src.type === "vector")?.[0];
       if (!tuiles) return;
-      // Forêts, prés, parcs… lus dans les tuiles déjà chargées (rien à télécharger en plus).
+      const detail = DETAIL_ARBRES[detaille ? "detaille" : "econome"];
+      const ici = { latitude: centre.lat, longitude: centre.lng };
+      // Lu dans les tuiles déjà chargées (rien à télécharger en plus), seulement les classes utiles
+      // et seulement les tuiles proches : les formes des tuiles lointaines ne sont jamais décodées.
+      const lire = (couche: string, classes: string[] | null) => garderTuilesProches(
+        carte.querySourceFeatures(tuiles, {
+          sourceLayer: couche,
+          ...(classes ? { filter: ["in", ["get", "class"], ["literal", classes]] as FilterSpecification } : {}),
+        }) as unknown as (MapGeoJSONFeature & { tile?: Tuile })[],
+        ici, detail.rayonM,
+      );
+      // Forêts, prés, parcs…
       const vegetation: Vegetation[] = [];
-      for (const [couche, classe] of [["landcover", null], ["park", "park"]] as const) {
-        for (const f of carte.querySourceFeatures(tuiles, { sourceLayer: couche })) {
-          const c = classe ?? String(f.properties?.class ?? "");
+      for (const [couche, classes] of [["landcover", CLASSES_VEGETATION], ["park", null]] as const) {
+        for (const f of lire(couche, classes)) {
+          const c = couche === "park" ? "park" : String(f.properties?.class ?? "");
           const g = f.geometry;
           if (g.type === "Polygon") vegetation.push({ classe: c, anneaux: g.coordinates as [number, number][][] });
           else if (g.type === "MultiPolygon") for (const poly of g.coordinates) vegetation.push({ classe: c, anneaux: poly as [number, number][][] });
         }
       }
-      const arbres = planterArbres(vegetation, { latitude: centre.lat, longitude: centre.lng }, DETAIL_ARBRES[detaille ? "detaille" : "econome"]);
+      // … mais pas sur les rails ni sur les routes, ni sur le chemin de l'engin en cabine.
+      const voies: [number, number][][] = couloirCabine ? [couloirCabine.ligne] : [];
+      for (const f of lire("transportation", CLASSES_VOIES)) {
+        const g = f.geometry;
+        if (g.type === "LineString") voies.push(g.coordinates as [number, number][]);
+        else if (g.type === "MultiLineString") voies.push(...(g.coordinates as [number, number][][]));
+      }
+      const arbres = planterArbres(vegetation, ici, detail, voies, detaille ? 25 : 12);
       (carte.getSource("arbres-vie") as GeoJSONSource).setData(arbresVersGeoJSON(arbres, detaille ? 8 : 5));
     };
     ajouterDecor3D(carte);
