@@ -91,7 +91,9 @@ try {
   if (ciel < 0.6) rate = "la vue devant le train est bouchée";
 } catch (e) {
   rate = e.message.split("\n")[0];
+  if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE }).catch(() => {});
 }
+if (rate) console.log("Texte de la page :", (await page.locator("body").innerText().catch(() => "")).slice(0, 300).replace(/\n/g, " | "));
 if (erreurs.length) rate ||= "erreurs dans la page : " + erreurs.join(" / ");
 await navigateur.close();
 if (rate) {
