@@ -11,7 +11,8 @@
 // indique (Retry-After) avant de le réessayer.
 import type { AvionBrut } from "./avions.ts";
 
-type Reponse = { ac?: AvionBrut[] };
+/** `vieille` : réponse resservie pendant une panne (tous les services ont échoué). */
+type Reponse = { ac?: AvionBrut[]; vieille?: boolean };
 
 type Source = {
   nom: string;
@@ -168,10 +169,27 @@ async function appelerMaintenant(source: Source, chemin: string): Promise<Repons
   return { ac: json.ac ?? json.aircraft ?? [] };
 }
 
-/** Essaie chaque service dans l'ordre ; garde la réponse 5 s en cache. */
-async function chercher(cle: string, chemin: (s: Source) => string | null): Promise<Reponse> {
+/** Une réponse plus vieille que ça n'est plus resservie, même en cas de panne. */
+const SECOURS_MAX_MS = 90_000;
+/** Demandes en cours : deux appels identiques au même moment partagent la même réponse. */
+const enCours = new Map<string, Promise<Reponse>>();
+
+/**
+ * Essaie chaque service dans l'ordre ; garde la réponse quelques secondes en cache.
+ * Si tous les services échouent, on ressert la dernière bonne réponse de moins de
+ * 90 s (marquée `vieille`) : mieux vaut des avions vieux de 30 s qu'une carte vide.
+ */
+function chercher(cle: string, chemin: (s: Source) => string | null): Promise<Reponse> {
   const enCache = cache.get(cle);
-  if (enCache && Date.now() - enCache.date < enCache.dureeMs) return enCache.donnees;
+  if (enCache && Date.now() - enCache.date < enCache.dureeMs) return Promise.resolve(enCache.donnees);
+  const deja = enCours.get(cle);
+  if (deja) return deja;
+  const demande = chercherMaintenant(cle, chemin).finally(() => enCours.delete(cle));
+  enCours.set(cle, demande);
+  return demande;
+}
+
+async function chercherMaintenant(cle: string, chemin: (s: Source) => string | null): Promise<Reponse> {
   let erreur: unknown = null;
   let pauseMin = Infinity;
   for (const source of SOURCES) {
@@ -181,8 +199,8 @@ async function chercher(cle: string, chemin: (s: Source) => string | null): Prom
     if (c === null) continue;
     try {
       const donnees = await appeler(source, c);
-      cache.set(cle, { date: Date.now(), donnees, dureeMs: source.cacheMs ?? DUREE_CACHE_MS });
       if (cache.size > 500) cache.clear();
+      cache.set(cle, { date: Date.now(), donnees, dureeMs: source.cacheMs ?? DUREE_CACHE_MS });
       return donnees;
     } catch (e) {
       console.error(`Avions (${source.nom}) :`, e instanceof Error ? e.message : e);
@@ -190,6 +208,8 @@ async function chercher(cle: string, chemin: (s: Source) => string | null): Prom
       erreur = e;
     }
   }
+  const ancienne = cache.get(cle);
+  if (ancienne && Date.now() - ancienne.date < SECOURS_MAX_MS) return { ...ancienne.donnees, vieille: true };
   if (pauseMin < Infinity) throw new TropDeDemandes(pauseMin);
   throw erreur ?? new Error("Aucun service d'avions disponible.");
 }

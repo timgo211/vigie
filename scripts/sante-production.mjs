@@ -118,9 +118,19 @@ if (CHROME) {
     const cdp = await contexte.newCDPSession(page);
     await cdp.send("Network.enable");
     let octets = 0, requetes = 0;
-    cdp.on("Network.loadingFinished", (e) => { octets += e.encodedDataLength; requetes++; });
+    const hotes = new Map(), parHote = {};
+    cdp.on("Network.responseReceived", (e) => {
+      const u = new URL(e.response.url);
+      hotes.set(e.requestId, u.origin === URL_SITE ? u.pathname.split("/").slice(0, 3).join("/") : u.hostname);
+    });
+    cdp.on("Network.loadingFinished", (e) => {
+      octets += e.encodedDataLength; requetes++;
+      const h = hotes.get(e.requestId) ?? "?";
+      parHote[h] = (parHote[h] ?? 0) + e.encodedDataLength;
+    });
     const debut = Date.now();
-    await page.goto(URL_SITE + "/?lat=48.85&lon=2.35&zoom=9", { timeout: 90_000 });
+    // Adresse nue « / » : c'est celle de l'appli installée (et celle que le service worker garde).
+    await page.goto(URL_SITE + "/", { timeout: 90_000 });
     const avions = await page.waitForResponse((r) => r.url().includes("/api/aircraft") && r.ok(), { timeout: 60_000 }).then(() => Date.now() - debut).catch(() => -1);
     await page.waitForTimeout(8000);
     const mesures = await page.evaluate(() => {
@@ -128,9 +138,10 @@ if (CHROME) {
       const fcp = performance.getEntriesByName("first-contentful-paint")[0];
       return { ttfb: Math.round(n.responseStart), fcp: Math.round(fcp?.startTime ?? -1), charge: Math.round(n.loadEventEnd) };
     });
-    const p = { ...mesures, avionsMs: avions, ko: Math.round(octets / 1024), requetes, erreurs };
+    const detail = Object.entries(parHote).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([h, o]) => `${h} ${Math.round(o / 1024)} Ko`).join(", ");
+    const p = { ...mesures, avionsMs: avions, ko: Math.round(octets / 1024), requetes, erreurs, detail };
     resultats[`page_${passage}`] = p;
-    note(`Page (${passage} passage) : réponse ${p.ttfb} ms, 1er affichage ${p.fcp} ms, avions à ${p.avionsMs} ms, ${p.ko} Ko en ${p.requetes} requêtes${erreurs.length ? ", erreurs : " + erreurs.join(" / ") : ""}`);
+    note(`Page (${passage} passage) : réponse ${p.ttfb} ms, 1er affichage ${p.fcp} ms, avions à ${p.avionsMs} ms, ${p.ko} Ko en ${p.requetes} requêtes (${p.detail})${erreurs.length ? ", erreurs : " + erreurs.join(" / ") : ""}`);
     await page.close();
   }
   delete resultats._contexte;
