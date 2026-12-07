@@ -90,8 +90,18 @@ try {
       const px = g.getImageData(x0, y0, Math.round(img.width * 0.3), Math.round(img.height * 0.22)).data;
       let bleu = 0;
       for (let i = 0; i < px.length; i += 4) if (px[i + 2] > 180 && px[i + 2] > px[i] + 40 && px[i + 2] > px[i + 1] + 10) bleu++;
-      return bleu / (px.length / 4);
-    }, image.toString("base64"));
+      // Petite image de l'écran en lettres (C = ciel, V = vert, M = mur gris, B = blanc, . = autre), pour le journal.
+      const lignes = [];
+      for (let y = 0; y < 16; y++) {
+        let l = "";
+        for (let x = 0; x < 12; x++) {
+          const [r, v, b] = g.getImageData(Math.round(((x + 0.5) / 12) * img.width), Math.round(((y + 0.5) / 16) * img.height * 0.62), 1, 1).data;
+          l += b > 180 && b > r + 40 ? "C" : v > r + 15 && v > b ? "V" : Math.abs(r - v) < 20 && Math.abs(v - b) < 25 && r > 200 ? "B" : Math.abs(r - v) < 25 && Math.abs(v - b) < 30 && r > 70 ? "M" : ".";
+        }
+        lignes.push(l);
+      }
+      return { part: bleu / (px.length / 4), grille: lignes.join("\n") };
+    }, image.toString("base64")).then((m) => { if (process.env.GRILLE) console.log(m.grille + "\n"); return m.part; });
   };
   const debut = Date.now();
   const suivi = [];

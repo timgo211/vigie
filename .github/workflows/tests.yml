@@ -24,7 +24,7 @@ jobs:
         run: |
           ADSB_DEMO=1 AIS_DEMO=1 TRAINS_DEMO=1 PORT=3005 npm start > serveur.log 2>&1 &
           for i in $(seq 1 30); do curl -fs http://localhost:3005/ > /dev/null && break; sleep 1; done
-          CAPTURE=cockpit-train.png npm run test:cockpit
+          GRILLE=1 CAPTURE=cockpit-train.png npm run test:cockpit
       # Les captures d'écran du test et le journal du serveur, pour comprendre un échec.
       - if: always()
         uses: actions/upload-artifact@v4
