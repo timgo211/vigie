@@ -13,8 +13,10 @@ function simuler(f: (url: URL) => { status: number; json?: unknown }, journal: U
   }) as typeof fetch;
 }
 /** Un tronçon au format Transitous (tracé encodé : 2 points). */
+// Heure fixe : le même train renvoyé par deux quarts a exactement les mêmes horaires.
+const MAINTENANT = Date.now();
 function troncon(id: string) {
-  const maintenant = Date.now();
+  const maintenant = MAINTENANT;
   return { mode: "HIGHSPEED_RAIL", trips: [{ tripId: id, displayName: id }], polyline: "_p~iF~ps|U_ulLnnqC",
     departure: new Date(maintenant - 60_000).toISOString(), arrival: new Date(maintenant + 60_000).toISOString(), from: { name: "A" }, to: { name: "B" } };
 }

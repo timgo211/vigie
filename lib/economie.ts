@@ -25,6 +25,17 @@ export function intervalleCarte(economie: boolean, inactifMs = 0): number {
   return economie ? base * 3 : base;
 }
 
+/**
+ * Les bateaux avancent lentement (20 nœuds = 50 m en 5 s) : on les recharge toutes les 15 s
+ * (45 s en économie), ou tout de suite si la zone change ou si on suit un bateau. Avant, ils
+ * l'étaient toutes les 5 s comme les avions : c'était le plus gros de la data consommée
+ * (jusqu'à 250 Ko par tour en vue large).
+ */
+export function rechargerBateaux(dernier: { cle: string; date: number } | null, cle: string, maintenant: number, economie: boolean, suiviBateau: boolean): boolean {
+  if (!dernier || dernier.cle !== cle || suiviBateau) return true;
+  return maintenant - dernier.date >= (economie ? 45_000 : 15_000) - 500;
+}
+
 /** Images par seconde maximum de la vue Espace quand on la fait tourner. */
 export function imagesParSeconde(economie: boolean): number {
   return economie ? 20 : 40;
