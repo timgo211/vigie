@@ -2643,6 +2643,8 @@ export default function Carte() {
         <FicheAeroport
           aeroport={aeroportChoisi}
           avions={avions}
+          aeroports={aeroports}
+          surAeroport={(a) => { setSelection({ genre: "aeroport", id: a.id }); setReplie(false); carteRef.current?.flyTo({ center: [a.longitude, a.latitude], zoom: 11 }); }}
           surAvion={(hex) => { setSelection({ genre: "avion", hex }); setReplie(false); }}
           surFermer={() => setSelection(null)}
           replie={replie}

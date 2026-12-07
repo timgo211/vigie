@@ -549,3 +549,9 @@ html.sombre .bandeau-dessin { background: rgba(17, 24, 39, 0.95); color: #f3f4f6
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.92) sepia(0.1); }
 html.sombre .maplibregl-ctrl-group button { filter: none; }
 .maplibregl-ctrl-group button { color: var(--pp-texte); }
+
+/* Radio de la tour : bouton grisé quand LiveATC n'a pas de flux, et liste des aéroports proches. */
+.filtre:disabled { opacity: 0.5; cursor: not-allowed; }
+.fiche-liste { margin: 4px 0 8px; padding-left: 18px; font-size: 0.9em; }
+.fiche-liste li { margin: 3px 0; }
+button.lien { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

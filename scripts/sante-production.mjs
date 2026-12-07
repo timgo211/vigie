@@ -57,6 +57,7 @@ const ROUTES = [
   ["bateaux (vue large)", "/api/vessels?latMin=42.000&latMax=51.000&lonMin=-5.000&lonMax=8.000"],
   ["trains France (gare)", "/api/trains?uic=87686006"],
   ["METAR", "/api/metar?icao=LFPG"],
+  ["radio des tours (LiveATC)", "/api/liveatc?icao=EHAM,KJFK"],
   ["météo de l'espace", "/api/meteo-espace"],
   ["satellites", "/api/satellites?groupe=stations"],
   ["lancements", "/api/lancements"],
@@ -93,6 +94,7 @@ const SOURCES = [
   ["Open Waters", "https://ais.openwaters.io/v1/vessels?bbox=43.0,4.8,43.6,5.6"],
   ["Transitous", `https://api.transitous.org/api/v6/map/trips?zoom=10&precision=4&min=48.6,1.9&max=49.1,2.8&startTime=${new Date().toISOString()}&endTime=${new Date(Date.now() + 180_000).toISOString()}`],
   ["METAR (aviationweather)", "https://aviationweather.gov/api/data/metar?ids=LFPG&format=json"],
+  ["LiveATC (recherche)", "https://www.liveatc.net/search/?icao=KJFK"],
   ["NOAA SWPC", "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"],
 ];
 for (const [nom, url] of SOURCES) {
