@@ -4,7 +4,7 @@
 // (la carte a besoin de la fenêtre, de la géolocalisation, etc.).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Map as CarteMapLibre, FilterSpecification, GeoJSONSource, MapGeoJSONFeature } from "maplibre-gl";
+import type { Map as CarteMapLibre, FilterSpecification, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
@@ -18,7 +18,8 @@ import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Pr
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
-import { couloirARefaire, couloirDevant, filtreHorsCouloir, type Couloir } from "@/lib/cabine.ts";
+import { couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir } from "@/lib/cabine.ts";
+import { accrocherALaVoie, altitudeCabine, VOIE } from "@/lib/voie.ts";
 import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
@@ -260,6 +261,23 @@ const COUCHES_DECOR_3D = ["batiments-3d", "ombrage-relief"];
 /** Relief un peu accentué (×1,5) : les montagnes se voient mieux. */
 const ACCENT_RELIEF = 1.5;
 
+/**
+ * Une largeur en mètres sur le terrain, convertie en pixels selon le zoom (pour des rails à leur
+ * vraie taille). Calculée pour une latitude moyenne de 46° : juste à quelques % près en Europe.
+ */
+function enMetres(metres: number, minPx = 0) {
+  const px = (z: number) => Math.max(minPx, (metres * 2 ** z) / (78_271.5 * Math.cos((46 * Math.PI) / 180)));
+  return ["interpolate", ["exponential", 2], ["zoom"], 15, px(15), 24, px(24)] as unknown as number;
+}
+
+/** Couches des rails (traverses seulement en mode détaillé, pas en économie de batterie). */
+const COUCHES_RAILS = ["rails-ballast", "rails-traverses", "rails-gauche", "rails-droite"];
+function montrerRails(carte: CarteMapLibre, oui: boolean) {
+  for (const id of COUCHES_RAILS) {
+    if (carte.getLayer(id)) carte.setLayoutProperty(id, "visibility", oui && (id !== "rails-traverses" || detail3D) ? "visible" : "none");
+  }
+}
+
 /** Ajoute (une seule fois) les couches de la carte 3D. */
 function ajouterDecor3D(carte: CarteMapLibre) {
   // Relief gratuit : Terrain Tiles (AWS Open Data, Mapzen), encodage "terrarium".
@@ -319,6 +337,19 @@ function ajouterDecor3D(carte: CarteMapLibre) {
         "fill-extrusion-opacity": 0.95,
       },
     }, "objet3d");
+  }
+  // Rails sur le vrai tracé des voies (couche « transportation » des tuiles), pour la cabine des
+  // trains : ballast, traverses et deux rails, à leur vraie taille. Pas dans les tunnels.
+  if (!carte.getLayer("rails-ballast") && tuilesCarte) {
+    const premierTexte = carte.getStyle().layers.find((c) => c.type === "symbol")?.id;
+    const filtre = ["all", ["in", ["get", "class"], ["literal", ["rail", "transit"]]], ["!=", ["get", "brunnel"], "tunnel"]] as FilterSpecification;
+    const commun = { type: "line" as const, source: tuilesCarte, "source-layer": "transportation", minzoom: 15, filter: filtre };
+    const rond = { visibility: "none" as const, "line-cap": "butt" as const, "line-join": "round" as const };
+    carte.addLayer({ ...commun, id: "rails-ballast", layout: rond, paint: { "line-color": "#8d8478", "line-width": enMetres(3.4) } }, premierTexte);
+    carte.addLayer({ ...commun, id: "rails-traverses", layout: rond, paint: { "line-color": "#5a4636", "line-width": enMetres(2.6), "line-dasharray": [0.1, 0.24] } }, premierTexte);
+    for (const [id, cote] of [["rails-gauche", -0.72], ["rails-droite", 0.72]] as const) {
+      carte.addLayer({ ...commun, id, layout: rond, paint: { "line-color": "#d9dde2", "line-width": enMetres(0.09, 0.6), "line-offset": enMetres(cote) } }, premierTexte);
+    }
   }
   // Arbres un par un (calculés autour de la caméra, voir l'étape « Arbres » plus bas).
   if (!carte.getSource("arbres-vie")) {
@@ -400,6 +431,50 @@ function batimentsCabine(carte: CarteMapLibre, position: { longitude: number; la
     const filtre = filtreHorsCouloir(couloirCabine) as FilterSpecification;
     for (const id of couches) carte.setFilter(id, filtre);
   }
+}
+
+/**
+ * Voies ferrées autour du train (300 m), lues dans les tuiles de la carte déjà chargées :
+ * rien à télécharger en plus. Sert à poser la caméra sur le vrai tracé des rails.
+ */
+function voiesProches(carte: CarteMapLibre, lon: number, lat: number): [number, number][][] {
+  const tuiles = Object.entries(carte.getStyle().sources).find(([, src]) => src.type === "vector")?.[0];
+  if (!tuiles) return [];
+  const elements = garderTuilesProches(
+    carte.querySourceFeatures(tuiles, {
+      sourceLayer: "transportation",
+      filter: ["in", ["get", "class"], ["literal", ["rail", "transit"]]] as FilterSpecification,
+    }) as unknown as (MapGeoJSONFeature & { tile?: Tuile })[],
+    { latitude: lat, longitude: lon }, 300,
+  );
+  const lignes: [number, number][][] = [];
+  for (const f of elements) {
+    const g = f.geometry;
+    if (g.type === "LineString") lignes.push(g.coordinates as [number, number][]);
+    else if (g.type === "MultiLineString") lignes.push(...(g.coordinates as [number, number][][]));
+  }
+  return lignes;
+}
+
+/**
+ * Hauteur du sol sous la cabine et juste devant (VOIE.devantM), en mètres « carte »
+ * (déjà multipliés par l'accentuation du relief). null là où le relief n'est pas encore chargé.
+ */
+function reliefDevant(carte: CarteMapLibre, ici: { longitude: number; latitude: number; cap: number }): (number | null)[] {
+  if (!carte.getTerrain() || !carte.terrain || !carte.getSource("relief")) return VOIE.devantM.map(() => null);
+  // Tant que les tuiles de relief arrivent, MapLibre répond 0 m : on le compte comme « inconnu ».
+  const charge = carte.isSourceLoaded("relief");
+  return VOIE.devantM.map((d) => {
+    const [x, y] = pointVers(ici.longitude, ici.latitude, ici.cap, d);
+    // Pas queryTerrainElevation : il choisit le niveau de tuiles d'après la vue et, caméra au ras
+    // du sol, tombait sur le niveau 0 (jamais chargé) en répondant 0 m. Ici on lit la tuile la plus
+    // précise (niveau 15 de la source, ou une tuile parente déjà chargée).
+    const point = carte.getCenter(); // un LngLat neuf, déplacé au point voulu
+    point.lng = x;
+    point.lat = y;
+    const h = carte.terrain.getElevationForLngLatZoom(point, 16);
+    return h === 0 && !charge ? null : h;
+  });
 }
 
 /** Montre ou cache la carte 3D (relief, bâtiments, forêts). */
@@ -702,6 +777,10 @@ export default function Carte() {
   }, [objet3d]);
   /** Dernière hauteur de relief sûre sous la caméra du cockpit (m). */
   const solCockpit = useRef(0);
+  /** Cabine d'un train : position accrochée à la voie, cap et altitude de la caméra (null ailleurs). */
+  const cabineTrain = useRef<{ longitude: number; latitude: number; cap: number; altitude: number | null } | null>(null);
+  /** Dernier déplacement demandé à la caméra de la cabine : où, jusqu'à quand, et à quelle altitude (m). */
+  const cibleCabine = useRef<{ pos: { center?: LngLatLike; zoom?: number; pitch?: number; bearing?: number }; fin: number; altitude: number } | null>(null);
   /** Fin de l'animation d'entrée dans la vue (on ne la coupe pas). */
   const finEntreeVue = useRef(0);
   useEffect(() => {
@@ -712,6 +791,8 @@ export default function Carte() {
     if (vueDemarree.current && vueDemarree.current !== vue) {
       vueDemarree.current = null;
       batimentsCabine(carte, null);
+      montrerRails(carte, false);
+      cabineTrain.current = cibleCabine.current = null;
       source()?.setData({ type: "FeatureCollection", features: [] });
       if (carte.getLayer("satellite")) carte.setLayoutProperty("satellite", "visibility", "none");
       // Le décor 3D reste si la carte est en mode 3D (bouton 2D / 3D).
@@ -731,7 +812,9 @@ export default function Carte() {
     // le relief (avec la profondeur des fonds marins) mettait la caméra sous la
     // surface ; et en ville, il n'apporte rien. La carte reste plate et nette.
     const cockpitAuSol = vue === "cockpit" && !("hex" in objet3d);
-    montrerDecor3D(carte, true, !cockpitAuSol);
+    // Cabine d'un train (pas d'un bus ni d'un tram) : rails dessinés et relief réel sous le train.
+    const trainCabine = cockpitAuSol && "genre" in objet3d && "depuis" in objet3d && !("urbain" in objet3d && objet3d.urbain);
+    montrerDecor3D(carte, true, !cockpitAuSol || trainCabine);
     const ACCENT = ACCENT_RELIEF;
 
     // Un carré de `cote` mètres autour d'un point.
@@ -767,7 +850,8 @@ export default function Carte() {
         });
       }
       if (!carte.getLayer("satellite")) {
-        const premierTexte = carte.getStyle().layers.find((c) => c.type === "symbol")?.id;
+        // Sous les rails (sinon l'image satellite les cacherait), sinon sous les noms.
+        const premierTexte = carte.getLayer("rails-ballast") ? "rails-ballast" : carte.getStyle().layers.find((c) => c.type === "symbol")?.id;
         carte.addLayer({ id: "satellite", type: "raster", source: "satellite", paint: {
           "raster-fade-duration": 0,
           // Les images Sentinel-2 ont une mer presque noire : on éclaircit un peu.
@@ -782,29 +866,63 @@ export default function Carte() {
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
       if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", "visible");
       appliquerDetail3D(carte);
-      batimentsCabine(carte, cockpitAuSol ? { longitude: lon, latitude: lat, cap } : null);
+      montrerRails(carte, trainCabine);
+      // Train : la position (estimée d'après les horaires) est accrochée à la voie la plus proche,
+      // dans son sens de marche ; la caméra est posée au-dessus du relief, à hauteur de cabine.
+      let ici = { longitude: lon, latitude: lat, cap };
+      let altitudeTrain: number | null = null;
+      if (trainCabine) {
+        ici = accrocherALaVoie({ longitude: lon, latitude: lat }, capObjet?.valeur ?? null, voiesProches(carte, lon, lat)) ?? ici;
+        altitudeTrain = altitudeCabine(reliefDevant(carte, ici), cabineTrain.current?.altitude ?? null);
+        cabineTrain.current = { ...ici, altitude: altitudeTrain };
+      } else {
+        cabineTrain.current = cibleCabine.current = null;
+      }
+      batimentsCabine(carte, cockpitAuSol ? ici : null);
       if (cockpitAuSol) {
         // Caméra DANS la cabine (poste de conduite, passerelle) : on se place à la
         // position de l'engin, à hauteur des yeux, et on regarde droit devant vers
         // l'horizon. Pas de relief ici : le sol est à 0 m, le calcul est donc sûr.
         carte.setMaxPitch(85);
         carte.setMinPitch(0);
-        carte.setCenterClampedToGround(true);
-        carte.setCenterElevation(0);
+        if (trainCabine) {
+          // Avec le relief : le centre de la vue est placé à l'altitude calculée (pas collé au sol).
+          carte.setCenterClampedToGround(false);
+        } else {
+          carte.setCenterClampedToGround(true);
+          carte.setCenterElevation(0);
+        }
         if (pendantEntree) return;
-        const hauteurYeux = estTrain ? 6 : 14;
-        const v = carte.calculateCameraOptionsFromCameraLngLatAltRotation([lon, lat], hauteurYeux, cap, 84);
+        const hauteurYeux = trainCabine ? altitudeTrain ?? VOIE.hauteurYeuxM : estTrain ? 6 : 14;
+        // Train : le point visé est posé sur le sol juste devant (altitude fixe pendant le trajet,
+        // freezeElevation) ; sinon MapLibre le ferait glisser vers le relief et la caméra bougerait.
+        let elevationChangee = false;
+        if (trainCabine) {
+          const solDevant = hauteurYeux - VOIE.hauteurYeuxM;
+          if (Math.abs(carte.getCenterElevation() - solDevant) > 0.5) {
+            carte.setCenterElevation(solDevant);
+            elevationChangee = true;
+          }
+        }
+        const v = carte.calculateCameraOptionsFromCameraLngLatAltRotation([ici.longitude, ici.latitude], hauteurYeux, ici.cap, 84);
+        if (trainCabine && typeof v.elevation === "number" && Math.abs(carte.getCenterElevation() - v.elevation) > 0.01) {
+          carte.setCenterElevation(v.elevation);
+          elevationChangee = true;
+        }
         const pos = { center: v.center, zoom: v.zoom, pitch: v.pitch, bearing: v.bearing };
         const pasEncoreEnPlace = Math.abs(carte.getPitch() - 84) > 2 || Math.abs(carte.getZoom() - (v.zoom ?? 0)) > 0.3;
+        const geler = { freezeElevation: trainCabine };
         if (premiereFois || pasEncoreEnPlace) {
           // Se mettre en place (vite), même si une autre mise à jour arrive entre-temps.
-          carte.easeTo({ ...pos, duration: 1200 });
+          carte.easeTo({ ...pos, ...geler, duration: 1200 });
+          cibleCabine.current = { pos, fin: Date.now() + 1200, altitude: hauteurYeux };
         } else {
           // Suivre le mouvement (seulement si l'engin a bougé), en continu jusqu'à la prochaine position.
           const c = carte.getCenter();
           const vise = v.center ? (Array.isArray(v.center) ? v.center : [(v.center as { lng: number }).lng, (v.center as { lat: number }).lat]) : [c.lng, c.lat];
-          if (Math.abs(c.lng - Number(vise[0])) + Math.abs(c.lat - Number(vise[1])) > 0.00003 || Math.abs(carte.getBearing() - cap) > 1) {
-            carte.easeTo({ ...pos, duration: 4800, easing: (t) => t });
+          if (elevationChangee || Math.abs(c.lng - Number(vise[0])) + Math.abs(c.lat - Number(vise[1])) > 0.00003 || Math.abs(carte.getBearing() - ici.cap) > 1) {
+            carte.easeTo({ ...pos, ...geler, duration: 4800, easing: (t) => t });
+            cibleCabine.current = { pos, fin: Date.now() + 4800, altitude: hauteurYeux };
           }
         }
         return;
@@ -871,6 +989,35 @@ export default function Carte() {
       if (!carte.isEasing() && !carte.isMoving()) carte.easeTo({ center: [lon, lat], duration: 800 });
     }
   }, [vue, objet3d, capObjet, carteChargee]);
+
+  // 0 ter. Cabine d'un train : les tuiles de relief arrivent après coup (et le train monte ou
+  // descend entre deux positions). Toutes les 1,5 s, on recale la caméra à hauteur de cabine
+  // au-dessus du sol réel, sans couper le déplacement en cours.
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte || vue !== "cockpit") return;
+    const recaler = () => {
+      const ici = cabineTrain.current, cible = cibleCabine.current;
+      if (!ici || !cible || Date.now() < finEntreeVue.current) return;
+      const altitude = altitudeCabine(reliefDevant(carte, ici), ici.altitude);
+      if (altitude === null || Math.abs(altitude - cible.altitude) < 1) return;
+      // Monter (ou descendre) le point visé d'autant : la caméra suit, sans bouger à l'horizontale.
+      carte.setCenterElevation(carte.getCenterElevation() + altitude - cible.altitude);
+      cabineTrain.current = { ...ici, altitude };
+      cible.altitude = altitude;
+      // Puis reprendre le déplacement en cours. Si le relief est arrivé pendant l'entrée dans la
+      // cabine, MapLibre avait relevé la caméra (elle était sous le sol) : on la remet en place.
+      const reste = cible.fin - Date.now();
+      const enPlace = Math.abs(carte.getPitch() - (cible.pos.pitch ?? 84)) < 2;
+      if (reste > 150 || !enPlace) {
+        const duree = Math.max(reste, enPlace ? 0 : 800);
+        carte.easeTo({ ...cible.pos, freezeElevation: true, duration: duree, easing: (t) => t });
+        cible.fin = Date.now() + duree;
+      }
+    };
+    const minuteur = setInterval(recaler, 1500);
+    return () => clearInterval(minuteur);
+  }, [vue, carteChargee]);
 
   // 0 bis. Lien partagé (?avion=…, ?bateau=…, ?train=… avec lat et lon) : y aller et ouvrir la fiche.
   useEffect(() => {
@@ -1667,6 +1814,8 @@ export default function Carte() {
     if (!carteChargee || !carte) return;
     detail3D = detaille;
     appliquerDetail3D(carte);
+    // Rails de la cabine : les traverses seulement en mode détaillé.
+    if (cabineTrain.current) montrerRails(carte, true);
     carte.setPixelRatio(detaille ? window.devicePixelRatio : Math.min(window.devicePixelRatio, 1.25));
   }, [detaille, carteChargee]);
 
