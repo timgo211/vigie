@@ -584,7 +584,18 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
       clearInterval(tictac);
       window.removeEventListener("resize", redimensionner);
       controles.dispose();
+      // Libérer la mémoire de la carte graphique tout de suite (textures des planètes, Terre) :
+      // sans ça, chaque ouverture de l'Espace gardait son contexte 3D jusqu'au ramasse-miettes.
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        for (const mat of ([] as THREE.Material[]).concat(m.material ?? [])) {
+          for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+          mat.dispose();
+        }
+      });
       rendu.dispose();
+      rendu.forceContextLoss();
       for (const e of etiquettes) e.el.remove();
       boite.removeChild(rendu.domElement);
     };
