@@ -1,5 +1,6 @@
 // Test de bout en bout : ouvre le cockpit d'un train et vérifie que la vue devant le
-// pare-brise est dégagée (ni mur de gare, ni arbres sur les rails), sans erreur.
+// pare-brise est dégagée (ni mur de gare, ni arbres sur les rails), que les rails sont
+// dessinés sous le train et que la caméra reste au-dessus du relief, sans erreur.
 //
 // À lancer avec l'appli démarrée en mode démo :
 //   ADSB_DEMO=1 AIS_DEMO=1 TRAINS_DEMO=1 PORT=3005 npm start
@@ -10,6 +11,9 @@
 // Les vraies tuiles de la carte ne sont pas utilisées : on fabrique de fausses tuiles avec une
 // halle de gare posée SUR la voie, 60 m devant le train, des maisons le long de la voie et une
 // forêt traversée par la voie. (geojson-vt et vt-pbf viennent avec maplibre-gl.)
+// Le relief est faux lui aussi : un plateau à 180 m avec une colline devant, à droite. Si la
+// caméra restait au niveau de la mer, elle serait sous le sol et ne verrait plus le ciel.
+import { deflateSync } from "node:zlib";
 import { chromium, devices } from "playwright-core";
 import { GeoJSONVT } from "@maplibre/geojson-vt";
 import { fromGeojsonVt } from "@maplibre/vt-pbf";
@@ -50,6 +54,55 @@ const style = {
   ],
 };
 
+// --- Faux relief (tuiles « terrarium » : hauteur = R × 256 + V + B / 256 − 32768) ---
+/** Hauteur du faux terrain (m) : plateau à 180 m, colline de +200 m à 3 km devant, 300 m à droite. */
+function relief(lon, lat) {
+  const a = (CAP * Math.PI) / 180, mLon = M * Math.cos((CENTRE[1] * Math.PI) / 180);
+  const est = (lon - CENTRE[0]) * mLon, nord = (lat - CENTRE[1]) * M;
+  const avant = est * Math.sin(a) + nord * Math.cos(a), cote = est * Math.cos(a) - nord * Math.sin(a);
+  return 180 + 200 * Math.exp(-((avant - 3000) ** 2 + (cote - 300) ** 2) / (2 * 250 ** 2));
+}
+const TABLE_CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (octets) => {
+  let c = 0xffffffff;
+  for (const o of octets) c = TABLE_CRC[(c ^ o) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function morceauPng(type, donnees) {
+  const entete = Buffer.alloc(8);
+  entete.writeUInt32BE(donnees.length, 0);
+  entete.write(type, 4, "ascii");
+  const fin = Buffer.alloc(4);
+  fin.writeUInt32BE(crc32(Buffer.concat([entete.subarray(4), donnees])), 0);
+  return Buffer.concat([entete, donnees, fin]);
+}
+/** Image PNG 256 × 256 (RVB) d'une tuile de faux relief. */
+function tuileRelief(z, x, y) {
+  const n = 2 ** z, ligne = 256 * 3 + 1, brut = Buffer.alloc(ligne * 256);
+  for (let py = 0; py < 256; py++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (py + 0.5) / 256)) / n))) * 180) / Math.PI;
+    for (let px = 0; px < 256; px++) {
+      const lon = ((x + (px + 0.5) / 256) / n) * 360 - 180;
+      const v = relief(lon, lat) + 32768, i = py * ligne + 1 + px * 3;
+      brut[i] = Math.floor(v / 256);
+      brut[i + 1] = Math.floor(v) % 256;
+      brut[i + 2] = Math.floor((v % 1) * 256);
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(256, 0);
+  ihdr.writeUInt32BE(256, 4);
+  ihdr[8] = 8; // 8 bits par couleur
+  ihdr[9] = 2; // RVB
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), morceauPng("IHDR", ihdr), morceauPng("IDAT", deflateSync(brut)), morceauPng("IEND", Buffer.alloc(0))]);
+}
+const tuilesRelief = new Map();
+let demandesRelief = 0;
+
 const navigateur = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 // Écran de téléphone, mais 1 pixel par point : le Chrome sans carte graphique de la CI dessine
 // la 3D bien plus vite (avec les 2,6 pixels par point du Pixel 7, il lui fallait 15 s).
@@ -66,6 +119,14 @@ await contexte.route(/tuiles\.local/, (r) => {
   r.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.from(fromGeojsonVt(tuile, { version: 2, extent: 4096 })) });
 });
 
+await contexte.route(/elevation-tiles-prod\/terrarium\/\d+\/\d+\/\d+\.png/, (r) => {
+  const [z, x, y] = new URL(r.request().url()).pathname.replace(".png", "").split("/").slice(-3).map(Number);
+  const cle = `${z}/${x}/${y}`;
+  if (!tuilesRelief.has(cle)) tuilesRelief.set(cle, tuileRelief(z, x, y));
+  demandesRelief++;
+  r.fulfill({ status: 200, contentType: "image/png", body: tuilesRelief.get(cle) });
+});
+
 const page = await contexte.newPage();
 const erreurs = [];
 page.on("pageerror", (e) => erreurs.push(e.message));
@@ -77,8 +138,11 @@ try {
   await page.getByText(/Vue cockpit/).first().dispatchEvent("click");
   await page.getByText(/cockpit simulé/).first().waitFor({ timeout: 10_000 });
   // Part de ciel bleu au milieu de l'écran, au-dessus de l'horizon : un mur ou un arbre devant
-  // le pare-brise la fait chuter. On laisse à la caméra jusqu'à 25 s pour se mettre en place.
-  const mesurerCiel = async () => {
+  // le pare-brise la fait chuter, et une caméra restée sous le relief ne voit plus le ciel.
+  // Part de voie (ballast, traverses, rails) en bas au milieu de la vue : les rails sont dessinés
+  // sous le train, à leur vraie taille (une caméra trop haute ne verrait qu'un fil).
+  // On laisse à la caméra jusqu'à 40 s pour se mettre en place.
+  const mesurer = async () => {
     const image = await page.screenshot({ path: process.env.CAPTURE || undefined });
     return page.evaluate(async (donnees) => {
       const img = new Image();
@@ -86,12 +150,17 @@ try {
       await img.decode();
       const c = document.createElement("canvas");
       c.width = img.width; c.height = img.height;
-      const g = c.getContext("2d");
+      const g = c.getContext("2d", { willReadFrequently: true });
       g.drawImage(img, 0, 0);
-      const x0 = Math.round(img.width * 0.35), y0 = Math.round(img.height * 0.08);
-      const px = g.getImageData(x0, y0, Math.round(img.width * 0.3), Math.round(img.height * 0.22)).data;
-      let bleu = 0;
-      for (let i = 0; i < px.length; i += 4) if (px[i + 2] > 180 && px[i + 2] > px[i] + 40 && px[i + 2] > px[i + 1] + 10) bleu++;
+      const part = (x, y, l, h, test) => {
+        const px = g.getImageData(Math.round(img.width * x), Math.round(img.height * y), Math.round(img.width * l), Math.round(img.height * h)).data;
+        let n = 0;
+        for (let i = 0; i < px.length; i += 4) if (test(px[i], px[i + 1], px[i + 2])) n++;
+        return n / (px.length / 4);
+      };
+      const ciel = part(0.35, 0.08, 0.3, 0.22, (r, v, b) => b > 180 && b > r + 40 && b > v + 10);
+      // Ballast et traverses (gris-brun : rouge ≥ vert ≥ bleu), pas l'herbe, ni le blanc du brouillard.
+      const voie = part(0.42, 0.54, 0.16, 0.06, (r, v, b) => r >= v && v >= b && r - b >= 12 && r > 50 && r < 200);
       // Petite image de l'écran en lettres (C = ciel, V = vert, M = mur gris, B = blanc, . = autre), pour le journal.
       const lignes = [];
       for (let y = 0; y < 16; y++) {
@@ -102,23 +171,27 @@ try {
         }
         lignes.push(l);
       }
-      return { part: bleu / (px.length / 4), grille: lignes.join("\n") };
-    }, image.toString("base64")).then((m) => { if (process.env.GRILLE) console.log(m.grille + "\n"); return m.part; });
+      return { ciel, voie, grille: lignes.join("\n") };
+    }, image.toString("base64")).then((m) => { if (process.env.GRILLE) console.log(m.grille + "\n"); return m; });
   };
   const debut = Date.now();
   const suivi = [];
+  const bon = (m) => m.ciel >= 0.6 && m.voie >= 0.4;
   await page.waitForTimeout(3000);
-  let ciel = await mesurerCiel();
-  suivi.push(`${Math.round((Date.now() - debut) / 1000)} s : ${Math.round(ciel * 100)} %`);
-  while (ciel < 0.6 && Date.now() - debut < 40_000) {
+  let m = await mesurer();
+  suivi.push(`${Math.round((Date.now() - debut) / 1000)} s : ciel ${Math.round(m.ciel * 100)} %, voie ${Math.round(m.voie * 100)} %`);
+  while (!bon(m) && Date.now() - debut < 40_000) {
     await page.waitForTimeout(1500);
-    ciel = await mesurerCiel();
-    suivi.push(`${Math.round((Date.now() - debut) / 1000)} s : ${Math.round(ciel * 100)} %`);
+    m = await mesurer();
+    suivi.push(`${Math.round((Date.now() - debut) / 1000)} s : ciel ${Math.round(m.ciel * 100)} %, voie ${Math.round(m.voie * 100)} %`);
     if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE.replace(".png", `-${suivi.length}.png`) });
   }
-  console.log("Suivi :", suivi.join(", "));
-  console.log(`Ciel visible devant le train : ${Math.round(ciel * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
-  if (ciel < 0.6) rate = "la vue devant le train est bouchée";
+  console.log("Suivi :", suivi.join(" ; "));
+  console.log(`Ciel visible devant le train : ${Math.round(m.ciel * 100)} %, voie sous le train : ${Math.round(m.voie * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
+  console.log(`Tuiles de relief servies : ${demandesRelief}`);
+  if (m.ciel < 0.6) rate = "la vue devant le train est bouchée (ou la caméra est sous le relief)";
+  else if (m.voie < 0.4) rate = "les rails ne sont pas dessinés sous le train";
+  else if (!demandesRelief) rate = "le relief n'a pas été chargé";
 } catch (e) {
   rate = e.message.split("\n")[0];
   if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE }).catch(() => {});
@@ -130,4 +203,4 @@ if (rate) {
   console.error("ÉCHEC :", rate);
   process.exit(1);
 }
-console.log("OK : le cockpit du train s'ouvre et la vue est dégagée.");
+console.log("OK : le cockpit du train s'ouvre, la vue est dégagée, les rails et le relief sont là.");
