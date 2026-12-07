@@ -1455,7 +1455,7 @@ export default function Carte() {
         traits.push({ type: "Feature", properties: { partie: "fait" }, geometry: { type: "LineString", coordinates: [...deja, ici] } });
       }
       // Route annoncée qui ne colle pas avec la position et le cap : on ne la dessine pas.
-      const routeOk = routeCoherente(avionDuTrajet, vol?.infos?.depart, vol?.infos?.arrivee);
+      const routeOk = routeCoherente(avionDuTrajet, vol?.infos?.depart, vol?.infos?.arrivee, deja);
       for (const aeroport of routeOk ? [vol?.infos?.depart, vol?.infos?.arrivee] : []) {
         if (aeroport) {
           traits.push({
@@ -2091,6 +2091,7 @@ export default function Carte() {
         <FicheAvion
           avion={avionChoisi}
           vol={vol}
+          trace={historiqueRef.current.get(avionChoisi.hex)?.points}
           distanceRestanteKm={vol?.infos?.arrivee ? distanceKm(avionChoisi, vol.infos.arrivee) : null}
           surFermer={() => setSelection(null)}
           favori={favoris.has(idAvion(avionChoisi.hex))}
