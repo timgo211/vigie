@@ -66,7 +66,7 @@ export function lireInfosReseau(zip: Uint8Array): InfosReseau {
 
 /** Type de ligne GTFS → genre affiché. */
 function genreDeType(type: number | undefined): string {
-  if (type === 0 || (type !== undefined && type >= 900 && type < 1000)) return "Tramway";
+  if (type === 0 || (type !== undefined && type >= 900 && type < 1000)) return "Tram";
   if (type === 1 || type === 401 || type === 402) return "Métro";
   return "Bus";
 }

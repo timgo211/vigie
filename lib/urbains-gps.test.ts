@@ -16,7 +16,7 @@ test("convertirPositions donne ligne, genre, destination et cap", () => {
   const v = convertirPositions(fluxExemple(maintenant), RESEAUX_GPS[0], lireInfosReseau(gtfsExemple()), montpellier, maintenant);
   assert.equal(v.length, 3);
   const tram1 = v.find((x) => x.id === "gps-tam-2041")!;
-  assert.equal(tram1.nom, "Tramway 1");
+  assert.equal(tram1.nom, "Tram 1");
   assert.equal(tram1.vers, "Odysseum");
   assert.equal(tram1.urbain, true);
   assert.equal(tram1.cap, 10);

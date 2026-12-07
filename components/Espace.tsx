@@ -12,7 +12,9 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   astres, compteARebours, lireSatellites, orbite, phaseLune, pointTerre, positionSatellite, rotationTerre,
   type Lancement, type PositionSatellite, type Satellite,
+  LISTE_CONSTELLATIONS, LISTE_PAYS_SAT, LISTE_TYPES_OBJET, FAMILLES_FUSEES, AGENCES_LANCEMENT, LISTE_PAYS_LANCEMENT, LISTE_MISSIONS,
 } from "@/lib/espace.ts";
+import { debutDe, optionsCompletes } from "@/lib/filtres.ts";
 import { passages as calculerPassages, SATELLITES_PASSAGES, type Passage } from "@/lib/passages.ts";
 import { HAUTEUR_PROCHE, OBJETS_PASSAGES, type ChoixPassages } from "@/lib/choix-passages.ts";
 import { imagesParSeconde, pageVisible } from "@/lib/economie.ts";
@@ -52,21 +54,20 @@ type FiltresSat = { pays: string; type: string; constellation: string };
 type FiltresLancement = { fusee: string; agence: string; pays: string; mission: string };
 
 /** Les valeurs distinctes d'un champ, triées, avec leur nombre. */
-function valeurs<T>(liste: T[], champ: (x: T) => string | null | undefined): [string, number][] {
-  const n = new Map<string, number>();
-  for (const x of liste) { const v = champ(x); if (v) n.set(v, (n.get(v) ?? 0) + 1); }
-  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+/** Toutes les options d'un menu (liste fixe + ce qui est chargé), avec le nombre de chacune (0 compris). */
+function valeurs<T>(liste: T[], champ: (x: T) => string | null | undefined, fixes: readonly string[] = [], regrouper = false): [string, number][] {
+  return optionsCompletes(fixes, liste.map(champ), regrouper ? debutDe : undefined);
 }
 
 /** Une liste déroulante « Tous / valeur (nombre) ». */
 function Choix({ libelle, valeur, options, surChoix }: { libelle: string; valeur: string; options: [string, number][]; surChoix: (v: string) => void }) {
-  if (options.length === 0) return null;
+  const total = options.reduce((s, [, n]) => s + n, 0);
   return (
     <label className="espace-choix">
       <span>{libelle}</span>
       <select value={valeur} onChange={(e) => surChoix(e.target.value)}>
-        <option value="">Tous</option>
-        {options.map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
+        <option value="">Tous ({total})</option>
+        {(valeur && !options.some(([v]) => v === valeur) ? [[valeur, 0] as [string, number], ...options] : options).map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
       </select>
     </label>
   );
@@ -590,7 +591,7 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
   }, []);
 
   const lancementsFiltres = useMemo(() => (lancements ?? []).filter((l) =>
-    (!filtresLanc.fusee || l.fusee === filtresLanc.fusee) && (!filtresLanc.agence || l.operateur === filtresLanc.agence)
+    (!filtresLanc.fusee || debutDe(l.fusee ?? "", filtresLanc.fusee)) && (!filtresLanc.agence || debutDe(l.operateur ?? "", filtresLanc.agence))
     && (!filtresLanc.pays || l.pays === filtresLanc.pays) && (!filtresLanc.mission || l.typeMission === filtresLanc.mission)), [lancements, filtresLanc]);
 
   // Les aurores sur la Terre.
@@ -697,9 +698,9 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
               </button>
             ))}
           </div>
-          <Choix libelle="Opérateur / constellation" valeur={filtresSat.constellation} options={valeurs(dansGroupes, (s) => s.constellation)} surChoix={(v) => setFiltresSat((f) => ({ ...f, constellation: v }))} />
-          <Choix libelle="Pays / propriétaire" valeur={filtresSat.pays} options={valeurs(dansGroupes, (s) => s.pays)} surChoix={(v) => setFiltresSat((f) => ({ ...f, pays: v }))} />
-          <Choix libelle="Type d'objet" valeur={filtresSat.type} options={valeurs(dansGroupes, (s) => s.typeObjet)} surChoix={(v) => setFiltresSat((f) => ({ ...f, type: v }))} />
+          <Choix libelle="Opérateur / constellation" valeur={filtresSat.constellation} options={valeurs(dansGroupes, (s) => s.constellation, LISTE_CONSTELLATIONS)} surChoix={(v) => setFiltresSat((f) => ({ ...f, constellation: v }))} />
+          <Choix libelle="Pays / propriétaire" valeur={filtresSat.pays} options={valeurs(dansGroupes, (s) => s.pays, LISTE_PAYS_SAT)} surChoix={(v) => setFiltresSat((f) => ({ ...f, pays: v }))} />
+          <Choix libelle="Type d'objet" valeur={filtresSat.type} options={valeurs(dansGroupes, (s) => s.typeObjet, LISTE_TYPES_OBJET)} surChoix={(v) => setFiltresSat((f) => ({ ...f, type: v }))} />
           {nbFiltresSat > 0 && (
             <button type="button" className="filtre" onClick={() => setFiltresSat({ pays: "", type: "", constellation: "" })}>Tout effacer</button>
           )}
@@ -775,10 +776,10 @@ export default function Espace({ surFermer, moi = null, choixPassages, surChoixP
           <h2>Prochains lancements{lancementsFiltres.length !== (lancements?.length ?? 0) ? ` (${lancementsFiltres.length} filtrés)` : ""}</h2>
           <details className="espace-filtres-lancements" open={nbFiltresLanc > 0}>
             <summary>Filtrer les lancements{nbFiltresLanc ? ` (${nbFiltresLanc})` : ""}</summary>
-            <Choix libelle="Lanceur (fusée)" valeur={filtresLanc.fusee} options={valeurs(lancements ?? [], (l) => l.fusee)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, fusee: v }))} />
-            <Choix libelle="Agence / entreprise" valeur={filtresLanc.agence} options={valeurs(lancements ?? [], (l) => l.operateur)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, agence: v }))} />
-            <Choix libelle="Pays du pas de tir" valeur={filtresLanc.pays} options={valeurs(lancements ?? [], (l) => l.pays)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, pays: v }))} />
-            <Choix libelle="Type de mission" valeur={filtresLanc.mission} options={valeurs(lancements ?? [], (l) => l.typeMission)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, mission: v }))} />
+            <Choix libelle="Lanceur (fusée)" valeur={filtresLanc.fusee} options={valeurs(lancements ?? [], (l) => l.fusee, FAMILLES_FUSEES, true)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, fusee: v }))} />
+            <Choix libelle="Agence / entreprise" valeur={filtresLanc.agence} options={valeurs(lancements ?? [], (l) => l.operateur, AGENCES_LANCEMENT, true)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, agence: v }))} />
+            <Choix libelle="Pays du pas de tir" valeur={filtresLanc.pays} options={valeurs(lancements ?? [], (l) => l.pays, LISTE_PAYS_LANCEMENT)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, pays: v }))} />
+            <Choix libelle="Type de mission" valeur={filtresLanc.mission} options={valeurs(lancements ?? [], (l) => l.typeMission, LISTE_MISSIONS)} surChoix={(v) => setFiltresLanc((f) => ({ ...f, mission: v }))} />
             {nbFiltresLanc > 0 && (
               <button type="button" className="filtre" onClick={() => setFiltresLanc({ fusee: "", agence: "", pays: "", mission: "" })}>Tout effacer</button>
             )}
