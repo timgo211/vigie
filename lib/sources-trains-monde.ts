@@ -9,6 +9,10 @@ const DELAI_MAX_MS = 15_000;
 /** Les tronçons couvrent les 3 prochaines minutes ; on les garde 1 minute. */
 const FENETRE_MS = 3 * 60_000;
 const CACHE_MS = 60_000;
+/** Zoom de la carte à partir duquel bus, trams et métros sont affichés (comme dans Carte.tsx). */
+const ZOOM_URBAINS = 11;
+/** Zoom Transitous qui renvoie tous les trains mais pas les bus. */
+const ZOOM_TRAINS_SEULS = 8;
 /** Transitous demande de se présenter, avec un moyen de contact. */
 export const AGENT = "Vigie/1.0 (+https://github.com/timgo211/vigie)";
 
@@ -28,7 +32,13 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
   // pouvait réduire la zone à une ligne, donc ne rien renvoyer.)
   const bas = (n: number) => (Math.floor(n * 10) / 10).toFixed(1);
   const haut = (n: number) => (Math.ceil(n * 10) / 10).toFixed(1);
-  const cle = `${zoom}/${bas(zone.latMin)},${bas(zone.lonMin)},${haut(zone.latMax)},${haut(zone.lonMax)}`;
+  // Les bus, trams et métros ne sont affichés qu'à partir du zoom 11. En dessous, on demande
+  // Transitous au zoom 8 : il renvoie alors tous les trains (TGV, TER, RER, Transilien) mais
+  // pas les bus. Mesuré le 07/12 autour de Paris : 658 tronçons (3,6 Mo) au lieu de 10 800
+  // (15 Mo, dont 95 % de bus et métros), et plus de refus « too many trips ».
+  const zoomSource = zoom >= ZOOM_URBAINS ? zoom : Math.min(zoom, ZOOM_TRAINS_SEULS);
+  const precision = zoom >= 11 ? 5 : zoom >= 8 ? 4 : 3;
+  const cle = `${zoomSource}/${precision}/${bas(zone.latMin)},${bas(zone.lonMin)},${haut(zone.latMax)},${haut(zone.lonMax)}`;
   const enCache = cache.get(cle);
   if (enCache && Date.now() - enCache.date < enCache.dureeMs) return enCache.segments;
 
@@ -36,7 +46,7 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
   if (deja) return deja;
   const z = { latMin: Number(bas(zone.latMin)), lonMin: Number(bas(zone.lonMin)), latMax: Number(haut(zone.latMax)), lonMax: Number(haut(zone.lonMax)) };
   const infos = { court: false };
-  const demande = demanderDecoupe(z, zoom, 0, Date.now(), infos)
+  const demande = demanderDecoupe(z, { zoom: zoomSource, precision }, 0, Date.now(), infos)
     .then((segments) => {
       if (cache.size > 200) cache.clear();
       cache.set(cle, { date: Date.now(), segments, dureeMs: infos.court ? CACHE_COURT_MS : CACHE_MS });
@@ -55,9 +65,10 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
 /** Transitous refuse (422 « too many trips ») une zone trop chargée (Paris au zoom 10). */
 export class TropDeTrains extends Error {}
 
-async function demander(zone: Zone, zoom: number, maintenant: number, fenetreMs: number): Promise<SegmentTrain[]> {
-  // Précision des tracés conseillée par Transitous selon le zoom.
-  const precision = zoom >= 11 ? 5 : zoom >= 8 ? 4 : 3;
+/** Zoom demandé à Transitous et précision des tracés (conseillée selon le zoom de la carte). */
+type Niveau = { zoom: number; precision: number };
+
+async function demander(zone: Zone, { zoom, precision }: Niveau, maintenant: number, fenetreMs: number): Promise<SegmentTrain[]> {
   const f = (n: number) => n.toFixed(2);
   const adresse =
     `${API}/api/v6/map/trips?zoom=${zoom}&precision=${precision}` +
@@ -82,10 +93,10 @@ const CACHE_COURT_MS = 30_000;
 /**
  * Zone trop chargée (422) : on la coupe en 4 et on demande chaque quart. Un quart encore
  * trop chargé est redemandé sur un créneau d'1 min 30 au lieu de 3 min (mesuré le 07/12 :
- * Paris au zoom 10 passe sur 2 min, pas sur 3). Le nombre de trains dépend du créneau,
- * pas du zoom. `infos.court` dit si un créneau raccourci a servi.
+ * Paris au zoom 10 avec les bus passe sur 2 min, pas sur 3). `infos.court` dit si un
+ * créneau raccourci a servi.
  */
-async function demanderDecoupe(zone: Zone, zoom: number, niveau: number, maintenant: number, infos: { court: boolean }, fenetreMs = FENETRE_MS): Promise<SegmentTrain[]> {
+async function demanderDecoupe(zone: Zone, zoom: Niveau, niveau: number, maintenant: number, infos: { court: boolean }, fenetreMs = FENETRE_MS): Promise<SegmentTrain[]> {
   try {
     return await demander(zone, zoom, maintenant, fenetreMs);
   } catch (e) {
