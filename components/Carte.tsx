@@ -4,7 +4,7 @@
 // (la carte a besoin de la fenêtre, de la géolocalisation, etc.).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Map as CarteMapLibre, FilterSpecification, GeoJSONSource, LngLatLike, MapGeoJSONFeature } from "maplibre-gl";
+import type { Map as CarteMapLibre, FilterSpecification, GeoJSONSource, MapGeoJSONFeature } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Avion } from "@/lib/avions.ts";
 import type { Bateau } from "@/lib/bateaux.ts";
@@ -16,10 +16,11 @@ import { couperTrace, trainsMaintenant, type DetailsTrain, type SegmentTrain, ty
 import { ajouterHistorique } from "@/lib/historique.ts";
 import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
-import { intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
+import { CLE_ECONOMIE, intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
 import { couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir } from "@/lib/cabine.ts";
 import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, enMetres, RAILS, VOIE } from "@/lib/voie.ts";
+import { DOUCEUR_RECUE, DOUCEUR_TRAIN, imagesCockpit, predire, PROLONGER_MAX_MS, rapprocher, type Camera, type Suivi } from "@/lib/pilote.ts";
 import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
@@ -486,14 +487,98 @@ function reliefDevant(carte: CarteMapLibre, ici: { longitude: number; latitude: 
   return VOIE.devantM.map((d) => {
     const [x, y] = pointVers(ici.longitude, ici.latitude, ici.cap, d);
     // Pas queryTerrainElevation : il choisit le niveau de tuiles d'après la vue et, caméra au ras
-    // du sol, tombait sur le niveau 0 (jamais chargé) en répondant 0 m. Ici on lit la tuile la plus
-    // précise (niveau 15 de la source, ou une tuile parente déjà chargée).
-    const point = carte.getCenter(); // un LngLat neuf, déplacé au point voulu
-    point.lng = x;
-    point.lat = y;
-    const h = carte.terrain.getElevationForLngLatZoom(point, 16);
+    // du sol, tombait sur le niveau 0 (jamais chargé) en répondant 0 m. hauteurSol lit la tuile
+    // la plus précise (niveau 15 de la source, ou une tuile parente déjà chargée).
+    const h = hauteurSol(carte, x, y);
     return h === 0 && !charge ? null : h;
   });
+}
+
+/** Photos aériennes de l'IGN (Géoplateforme, WMTS public, Licence Ouverte). */
+const ORTHO_IGN = "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS"
+  + "&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}";
+
+/**
+ * Fond photo du cockpit : Sentinel-2 partout, et les photos IGN haute définition (France) en
+ * mode détaillé seulement (en économie de batterie : moins d'images à télécharger).
+ */
+function montrerPhotos(carte: CarteMapLibre, oui: boolean) {
+  if (carte.getLayer("satellite")) carte.setLayoutProperty("satellite", "visibility", oui ? "visible" : "none");
+  if (carte.getLayer("ortho-ign")) carte.setLayoutProperty("ortho-ign", "visibility", oui && detail3D ? "visible" : "none");
+}
+
+/** Hauteur du relief affiché (m, accentuation comprise) en un point ; null sans relief. */
+function hauteurSol(carte: CarteMapLibre, longitude: number, latitude: number): number | null {
+  if (!carte.getTerrain() || !carte.terrain) return null;
+  const point = carte.getCenter(); // un LngLat neuf, déplacé au point voulu
+  point.lng = longitude;
+  point.lat = latitude;
+  return carte.terrain.getElevationForLngLatZoom(point, 16);
+}
+
+/** Ce que la caméra du cockpit suit. */
+type Pilote = {
+  /** train : cabine d'un train (rails, relief) ; sol : bateau, bus, tram ; avion : poste de pilotage. */
+  mode: "train" | "sol" | "avion";
+  hauteurYeuxM: number;
+  suivi: Suivi;
+  altitudeAvionM: number;
+  vitesseVerticaleMs: number;
+};
+
+/** Voies ferrées lues autour du train (relues toutes les 3 s, ou après 150 m). */
+let voiesCockpit: { lignes: [number, number][][]; longitude: number; latitude: number; quand: number } | null = null;
+
+/**
+ * Où doit être la caméra du cockpit à l'instant `quand` : position (accrochée à la voie pour un
+ * train), altitude et cap, inclinaison du regard, et hauteur du sol devant (pour le point visé).
+ */
+function cibleCockpit(
+  carte: CarteMapLibre, p: Pilote, quand: number,
+  voiePrecedente: { longitude: number; latitude: number; cap: number; altitude: number | null } | null,
+): { camera: Camera; pitch: number; sol: number; voie: { longitude: number; latitude: number; cap: number; altitude: number } | null } | null {
+  const pos = predire(p.suivi, quand);
+  const cap = pos.cap ?? (carte.getBearing() + 360) % 360;
+  if (p.mode === "train") {
+    const loin = (v: { longitude: number; latitude: number }) => Math.hypot((v.longitude - pos.longitude) * 111_320 * Math.cos((pos.latitude * Math.PI) / 180), (v.latitude - pos.latitude) * 111_320);
+    if (!voiesCockpit || Date.now() - voiesCockpit.quand > 3000 || loin(voiesCockpit) > 150) {
+      voiesCockpit = { lignes: voiesProches(carte, pos.longitude, pos.latitude), longitude: pos.longitude, latitude: pos.latitude, quand: Date.now() };
+    }
+    const ici = accrocherALaVoie(pos, pos.cap, voiesCockpit.lignes, VOIE.rayonAccrocheM, voiePrecedente) ?? { longitude: pos.longitude, latitude: pos.latitude, cap };
+    const altitude = altitudeCabine(reliefDevant(carte, ici), voiePrecedente?.altitude ?? null) ?? p.hauteurYeuxM;
+    return { camera: { ...ici, altitude }, pitch: 84, sol: altitude - p.hauteurYeuxM, voie: { ...ici, altitude } };
+  }
+  if (p.mode === "sol") {
+    // Bateau, bus, tram : carte plate (sans relief), caméra à hauteur de passerelle ou de cabine.
+    return { camera: { longitude: pos.longitude, latitude: pos.latitude, altitude: p.hauteurYeuxM, cap }, pitch: 84, sol: 0, voie: null };
+  }
+  // Avion : son altitude (prolongée avec sa vitesse verticale), jamais sous le relief.
+  const ecoule = Math.min(Math.max(0, quand - p.suivi.quand), PROLONGER_MAX_MS) / 1000;
+  const altitudeM = p.altitudeAvionM + p.vitesseVerticaleMs * ecoule;
+  const sol = hauteurSol(carte, pos.longitude, pos.latitude) ?? 0;
+  const h = Math.max(0, altitudeM - sol / ACCENT_RELIEF);
+  let solMax = sol;
+  for (const [cote, devant] of [[0, 300], [0, 800], [200, 0], [-200, 0]]) {
+    const [x, y] = pointVers(pos.longitude, pos.latitude, cap + (cote > 0 ? 90 : cote < 0 ? -90 : 0), Math.abs(cote) || devant);
+    solMax = Math.max(solMax, hauteurSol(carte, x, y) ?? 0);
+  }
+  const altitude = Math.max(sol + Math.max(h, 30), solMax + 30);
+  // Plus haut, on regarde un peu plus vers le bas (75° au lieu de 80°).
+  const pitch = 80 - 5 * Math.min(1, Math.max(0, (h - 500) / 1000));
+  return { camera: { longitude: pos.longitude, latitude: pos.latitude, altitude, cap }, pitch, sol, voie: null };
+}
+
+/**
+ * Place la caméra du cockpit (glissé de `duree` ms, ou tout de suite si 0). Le point visé (le
+ * centre de la vue) est posé sur le sol devant ; on ne change son altitude que si elle s'écarte
+ * de plus de 15 m. MapLibre remet sinon ce point sur le relief à chaque mouvement.
+ */
+function placerCockpit(carte: CarteMapLibre, camera: Camera, pitch: number, sol: number, duree: number) {
+  if (duree > 0 || Math.abs(carte.getCenterElevation() - sol) > 15) carte.jumpTo({ elevation: sol });
+  const v = carte.calculateCameraOptionsFromCameraLngLatAltRotation([camera.longitude, camera.latitude], camera.altitude, camera.cap, pitch);
+  const pos = { center: v.center, zoom: v.zoom, pitch: v.pitch, bearing: v.bearing };
+  if (duree > 0) carte.easeTo({ ...pos, duration: duree, freezeElevation: true });
+  else carte.jumpTo({ ...pos, elevation: v.elevation });
 }
 
 /** Montre ou cache la carte 3D (relief, bâtiments, forêts). */
@@ -647,6 +732,8 @@ export default function Carte() {
     let derniere = "";
     let quand = 0;
     const charger = () => {
+      // En vue 3D ou cockpit, la caméra bouge à chaque image : pas de vent (il sert sur la carte à plat).
+      if (vueRef.current) return;
       const b = carte.getBounds();
       const zone = { latMin: b.getSouth(), latMax: b.getNorth(), lonMin: b.getWest(), lonMax: b.getEast() };
       const cle = [zone.latMin, zone.latMax, zone.lonMin, zone.lonMax].map((n) => n.toFixed(1)).join(",");
@@ -794,12 +881,12 @@ export default function Carte() {
     }
     return { valeur: avant.cap, estime: avant.cap != null };
   }, [objet3d]);
-  /** Dernière hauteur de relief sûre sous la caméra du cockpit (m). */
-  const solCockpit = useRef(0);
   /** Cabine d'un train : position accrochée à la voie, cap et altitude de la caméra (null ailleurs). */
   const cabineTrain = useRef<{ longitude: number; latitude: number; cap: number; altitude: number | null } | null>(null);
-  /** Dernier déplacement demandé à la caméra de la cabine : où, jusqu'à quand, et à quelle altitude (m). */
-  const cibleCabine = useRef<{ pos: { center?: LngLatLike; zoom?: number; pitch?: number; bearing?: number }; fin: number; altitude: number } | null>(null);
+  /** Ce que la caméra du cockpit suit, image par image (voir l'étape « 0 ter »). */
+  const pilote = useRef<Pilote | null>(null);
+  /** Caméra du cockpit lissée (position, altitude, cap), mise à jour à chaque image. */
+  const cameraCockpit = useRef<Camera | null>(null);
   /** Fin de l'animation d'entrée dans la vue (on ne la coupe pas). */
   const finEntreeVue = useRef(0);
   useEffect(() => {
@@ -811,9 +898,9 @@ export default function Carte() {
       vueDemarree.current = null;
       batimentsCabine(carte, null);
       montrerRails(carte, false);
-      cabineTrain.current = cibleCabine.current = null;
+      cabineTrain.current = pilote.current = cameraCockpit.current = null;
       source()?.setData({ type: "FeatureCollection", features: [] });
-      if (carte.getLayer("satellite")) carte.setLayoutProperty("satellite", "visibility", "none");
+      montrerPhotos(carte, false);
       // Le décor 3D reste si la carte est en mode 3D (bouton 2D / 3D).
       montrerDecor3D(carte, carte3dRef.current);
       carte.setMinPitch(0);
@@ -855,8 +942,7 @@ export default function Carte() {
     const h = estAvion ? Math.max(0, altitudeM - solReel) : 0;
     const premiereFois = vueDemarree.current !== vue;
     vueDemarree.current = vue;
-    if (premiereFois) finEntreeVue.current = Date.now() + 1600;
-    const pendantEntree = !premiereFois && Date.now() < finEntreeVue.current;
+    if (premiereFois) finEntreeVue.current = Date.now() + 1300;
 
     if (vue === "cockpit") {
       // À bord : on regarde devant soi, un peu vers le bas pour un avion.
@@ -879,7 +965,22 @@ export default function Carte() {
           "raster-contrast": -0.1,
         } }, premierTexte);
       }
-      carte.setLayoutProperty("satellite", "visibility", "visible");
+      // Photos aériennes de l'IGN (France, 20 cm par pixel), par-dessus Sentinel-2 : on voit
+      // les champs, les routes et le ballast. Licence Ouverte (Etalab), sans clé ni limite d'usage.
+      if (!carte.getSource("ortho-ign")) {
+        carte.addSource("ortho-ign", {
+          type: "raster", tileSize: 256, maxzoom: 19,
+          // Métropole et Corse : ailleurs, aucune tuile n'est demandée.
+          bounds: [-5.3, 41.3, 9.7, 51.2],
+          attribution: '<a href="https://cartes.gouv.fr" target="_blank">Photos aériennes © IGN</a>',
+          tiles: [ORTHO_IGN],
+        });
+      }
+      if (!carte.getLayer("ortho-ign")) {
+        carte.addLayer({ id: "ortho-ign", type: "raster", source: "ortho-ign", minzoom: 11, paint: { "raster-fade-duration": 0 } },
+          carte.getLayer("rails-ballast") ? "rails-ballast" : carte.getStyle().layers.find((c) => c.type === "symbol")?.id);
+      }
+      montrerPhotos(carte, true);
       // En cockpit, les forêts en bloc sont remplacées par des arbres un par un ;
       // les bâtiments restent, avec leurs façades en mode détaillé (sauf ceux sur la voie, en cabine).
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
@@ -887,89 +988,34 @@ export default function Carte() {
       appliquerDetail3D(carte);
       montrerRails(carte, trainCabine);
       if (trainCabine) reglerRails(carte, lat);
-      // Train : la position (estimée d'après les horaires) est accrochée à la voie la plus proche,
-      // dans son sens de marche ; la caméra est posée au-dessus du relief, à hauteur de cabine.
-      let ici = { longitude: lon, latitude: lat, cap };
-      let altitudeTrain: number | null = null;
-      if (trainCabine) {
-        ici = accrocherALaVoie({ longitude: lon, latitude: lat }, capObjet?.valeur ?? null, voiesProches(carte, lon, lat), VOIE.rayonAccrocheM, cabineTrain.current) ?? ici;
-        altitudeTrain = altitudeCabine(reliefDevant(carte, ici), cabineTrain.current?.altitude ?? null);
-        cabineTrain.current = { ...ici, altitude: altitudeTrain };
-      } else {
-        cabineTrain.current = cibleCabine.current = null;
-      }
-      batimentsCabine(carte, cockpitAuSol ? ici : null);
-      if (cockpitAuSol) {
-        // Caméra DANS la cabine (poste de conduite, passerelle) : on se place à la
-        // position de l'engin, à hauteur des yeux, et on regarde droit devant vers
-        // l'horizon. Pas de relief ici : le sol est à 0 m, le calcul est donc sûr.
-        carte.setMaxPitch(85);
-        carte.setMinPitch(0);
-        if (trainCabine) {
-          // Avec le relief : le centre de la vue est placé à l'altitude calculée (pas collé au sol).
-          carte.setCenterClampedToGround(false);
-        } else {
-          carte.setCenterClampedToGround(true);
-          carte.setCenterElevation(0);
-        }
-        if (pendantEntree) return;
-        const hauteurYeux = trainCabine ? altitudeTrain ?? VOIE.hauteurYeuxM : estTrain ? 6 : 14;
-        // Train : le point visé est posé sur le sol juste devant (altitude fixe pendant le trajet,
-        // freezeElevation) ; sinon MapLibre le ferait glisser vers le relief et la caméra bougerait.
-        let elevationChangee = false;
-        if (trainCabine) {
-          const solDevant = hauteurYeux - VOIE.hauteurYeuxM;
-          if (Math.abs(carte.getCenterElevation() - solDevant) > 0.5) {
-            carte.setCenterElevation(solDevant);
-            elevationChangee = true;
-          }
-        }
-        const v = carte.calculateCameraOptionsFromCameraLngLatAltRotation([ici.longitude, ici.latitude], hauteurYeux, ici.cap, 84);
-        if (trainCabine && typeof v.elevation === "number" && Math.abs(carte.getCenterElevation() - v.elevation) > 0.01) {
-          carte.setCenterElevation(v.elevation);
-          elevationChangee = true;
-        }
-        const pos = { center: v.center, zoom: v.zoom, pitch: v.pitch, bearing: v.bearing };
-        const pasEncoreEnPlace = Math.abs(carte.getPitch() - 84) > 2 || Math.abs(carte.getZoom() - (v.zoom ?? 0)) > 0.3;
-        const geler = { freezeElevation: trainCabine };
-        if (premiereFois || pasEncoreEnPlace) {
-          // Se mettre en place (vite), même si une autre mise à jour arrive entre-temps.
-          carte.easeTo({ ...pos, ...geler, duration: 1200 });
-          cibleCabine.current = { pos, fin: Date.now() + 1200, altitude: hauteurYeux };
-        } else {
-          // Suivre le mouvement (seulement si l'engin a bougé), en continu jusqu'à la prochaine position.
-          const c = carte.getCenter();
-          const vise = v.center ? (Array.isArray(v.center) ? v.center : [(v.center as { lng: number }).lng, (v.center as { lat: number }).lat]) : [c.lng, c.lat];
-          if (elevationChangee || Math.abs(c.lng - Number(vise[0])) + Math.abs(c.lat - Number(vise[1])) > 0.00003 || Math.abs(carte.getBearing() - ici.cap) > 1) {
-            carte.easeTo({ ...pos, ...geler, duration: 4800, easing: (t) => t });
-            cibleCabine.current = { pos, fin: Date.now() + 4800, altitude: hauteurYeux };
-          }
-        }
-        return;
-      }
-      // Train et bateau : caméra un peu au-dessus (vue « cabine surélevée ») : on voit plus
-      // loin, et l'image satellite reste nette (elle est floue tout près du sol).
-      const hauteurYeux = estAvion ? Math.max(h, 30) : estTrain ? 40 : 50;
+      else cabineTrain.current = null;
+      if (!cockpitAuSol) batimentsCabine(carte, null);
+      // La caméra suit l'engin image par image (étape « 0 ter ») : ici, on lui dit quoi suivre.
+      const maintenant = Date.now();
+      const troncons = estTrain && !("gps" in objet3d && objet3d.gps)
+        ? segmentsTrainsRef.current.filter((t) => t.id === objet3d.id).map(({ trace, depart, arrivee }) => ({ trace, depart, arrivee }))
+        : [];
+      const vitesseMs = estAvion || "mmsi" in objet3d
+        ? (typeof objet3d.vitesse === "number" ? objet3d.vitesse * 0.514444 : null) // nœuds → m/s
+        : ("vitesseKmh" in objet3d && typeof objet3d.vitesseKmh === "number" ? objet3d.vitesseKmh / 3.6 : null);
+      pilote.current = {
+        mode: trainCabine ? "train" : cockpitAuSol ? "sol" : "avion",
+        hauteurYeuxM: trainCabine ? VOIE.hauteurYeuxM : estTrain ? 6 : 14,
+        suivi: { longitude: lon, latitude: lat, cap: capObjet?.valeur ?? null, vitesseMs, quand: maintenant, troncons },
+        altitudeAvionM: altitudeM,
+        vitesseVerticaleMs: estAvion && typeof objet3d.vitesseVerticale === "number" ? objet3d.vitesseVerticale * 0.00508 : 0, // pieds/min → m/s
+      };
       carte.setMaxPitch(85);
       carte.setMinPitch(0);
+      // Le centre de la vue est placé par la caméra elle-même (pas collé au sol).
       carte.setCenterClampedToGround(false);
-      if (pendantEntree) return;
-      // La caméra ne doit jamais passer sous le relief : on prend le point le plus haut
-      // autour (et devant). Tant que le relief n'est pas chargé, on attend.
-      const autour = [[0, 0], [0, 300], [0, 800], [200, 0], [-200, 0]].map(([dx, dy]) => {
-        const a = (cap * Math.PI) / 180;
-        const est = dx * Math.cos(a) + dy * Math.sin(a), nord = -dx * Math.sin(a) + dy * Math.cos(a);
-        return carte.queryTerrainElevation([lon + est / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + nord / 111_320]);
-      });
-      const connus = autour.filter((e): e is number => e !== null);
-      // Relief pas encore chargé ici : on garde la dernière hauteur sûre.
-      const solMax = connus.length ? Math.max(sol, ...connus) : Math.max(sol, solCockpit.current);
-      solCockpit.current = solMax;
-      const altitudeCamera = estAvion ? Math.max(sol + hauteurYeux, solMax + 30) : solMax + hauteurYeux;
-      const vue_ = carte.calculateCameraOptionsFromCameraLngLatAltRotation([lon, lat], altitudeCamera, cap, estAvion ? (h > 1000 ? 75 : 80) : 78);
-      if (typeof vue_.elevation === "number") carte.setCenterElevation(vue_.elevation);
-      // Animation qui dure jusqu'à la prochaine position (5 s) : le mouvement paraît continu.
-      carte.easeTo({ center: vue_.center, zoom: vue_.zoom, pitch: vue_.pitch, bearing: vue_.bearing, duration: premiereFois ? 1500 : 4800, easing: (t) => t });
+      if (!premiereFois) return;
+      // Entrée dans la vue : un glissé d'une seconde jusqu'à la cabine (là où l'engin sera à la
+      // fin du glissé), puis la boucle d'images prend le relais depuis ce point.
+      const cible = cibleCockpit(carte, pilote.current, maintenant + 1200, null);
+      if (!cible) return;
+      placerCockpit(carte, cible.camera, cible.pitch, cible.sol, 1200);
+      cameraCockpit.current = cible.camera;
       return;
     }
 
@@ -1010,34 +1056,35 @@ export default function Carte() {
     }
   }, [vue, objet3d, capObjet, carteChargee]);
 
-  // 0 ter. Cabine d'un train : les tuiles de relief arrivent après coup (et le train monte ou
-  // descend entre deux positions). Toutes les 1,5 s, on recale la caméra à hauteur de cabine
-  // au-dessus du sol réel, sans couper le déplacement en cours.
+  // 0 ter. Vue cockpit fluide : à chaque image (60 par seconde, 30 en économie de batterie), on
+  // calcule où est l'engin à cet instant (le long de son tracé pour un train, en prolongeant son
+  // mouvement sinon), et la caméra s'en rapproche en douceur. Avant, elle avançait par bonds,
+  // à chaque mise à jour des données (toutes les 5 à 60 s).
   useEffect(() => {
     const carte = carteRef.current;
     if (!carteChargee || !carte || vue !== "cockpit") return;
-    const recaler = () => {
-      const ici = cabineTrain.current, cible = cibleCabine.current;
-      if (!ici || !cible || Date.now() < finEntreeVue.current) return;
-      const altitude = altitudeCabine(reliefDevant(carte, ici), ici.altitude);
-      if (altitude === null || Math.abs(altitude - cible.altitude) < 1) return;
-      // Monter (ou descendre) le point visé d'autant : la caméra suit, sans bouger à l'horizontale.
-      carte.setCenterElevation(carte.getCenterElevation() + altitude - cible.altitude);
-      cabineTrain.current = { ...ici, altitude };
-      cible.altitude = altitude;
-      // Puis reprendre le déplacement en cours. Si le relief est arrivé pendant l'entrée dans la
-      // cabine, MapLibre avait relevé la caméra (elle était sous le sol) : on la remet en place.
-      const reste = cible.fin - Date.now();
-      const enPlace = Math.abs(carte.getPitch() - (cible.pos.pitch ?? 84)) < 2;
-      if (reste > 150 || !enPlace) {
-        const duree = Math.max(reste, enPlace ? 0 : 800);
-        carte.easeTo({ ...cible.pos, freezeElevation: true, duration: duree, easing: (t) => t });
-        cible.fin = Date.now() + duree;
-      }
+    const fps = imagesCockpit(economie.active);
+    let image = 0, derniere = 0;
+    const pas = (t: number) => {
+      image = requestAnimationFrame(pas);
+      if (t - derniere < 1000 / fps - 2) return;
+      const dt = derniere ? Math.min(0.25, (t - derniere) / 1000) : 0;
+      derniere = t;
+      const p = pilote.current;
+      if (!p || Date.now() < finEntreeVue.current) return;
+      const cible = cibleCockpit(carte, p, Date.now(), cabineTrain.current);
+      if (!cible) return;
+      if (p.mode === "train") cabineTrain.current = cible.voie;
+      // Jamais sous le sol : la caméra monte tout de suite quand le relief monte (ou arrive).
+      const altitudeMin = cible.camera.altitude - (p.mode === "avion" ? 20 : 0.5);
+      const camera = rapprocher(cameraCockpit.current, cible.camera, dt, p.mode === "train" || p.suivi.troncons?.length ? DOUCEUR_TRAIN : DOUCEUR_RECUE, altitudeMin);
+      cameraCockpit.current = camera;
+      if (p.mode !== "avion") batimentsCabine(carte, camera);
+      placerCockpit(carte, camera, cible.pitch, cible.sol + (camera.altitude - cible.camera.altitude), 0);
     };
-    const minuteur = setInterval(recaler, 1500);
-    return () => clearInterval(minuteur);
-  }, [vue, carteChargee]);
+    image = requestAnimationFrame(pas);
+    return () => cancelAnimationFrame(image);
+  }, [vue, carteChargee, economie.active]);
 
   // 0 bis. Lien partagé (?avion=…, ?bateau=…, ?train=… avec lat et lon) : y aller et ouvrir la fiche.
   useEffect(() => {
@@ -1079,6 +1126,9 @@ export default function Carte() {
         center: CENTRE_FRANCE,
         zoom: 5,
         attributionControl: false,
+        // Bords lissés (anticrénelage) : bâtiments, arbres et rails sans « escaliers » en 3D.
+        // Pas si l'économie de batterie est demandée (le réglage se choisit avant d'ouvrir la carte).
+        canvasContextAttributes: { antialias: lire<string>(CLE_ECONOMIE, "auto") !== "oui" },
       });
       carteRef.current = carte;
 
@@ -1834,8 +1884,9 @@ export default function Carte() {
     if (!carteChargee || !carte) return;
     detail3D = detaille;
     appliquerDetail3D(carte);
-    // Rails de la cabine : les traverses seulement en mode détaillé.
+    // Rails de la cabine : les traverses seulement en mode détaillé. Photos IGN : idem.
     if (cabineTrain.current) montrerRails(carte, true);
+    if (vueDemarree.current === "cockpit") montrerPhotos(carte, true);
     carte.setPixelRatio(detaille ? window.devicePixelRatio : Math.min(window.devicePixelRatio, 1.25));
   }, [detaille, carteChargee]);
 
