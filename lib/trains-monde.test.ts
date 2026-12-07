@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { vitesseMoyenne, alleger, convertirDetailsTrain, convertirSegments, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
+import { vitesseMoyenne, alleger, couperAuCreneau, convertirDetailsTrain, convertirSegments, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
 
 test("decoderTrace lit l'exemple officiel Google", () => {
   // Exemple de la documentation : (38.5, -120.2), (40.7, -120.95), (43.252, -126.453)
@@ -82,4 +82,22 @@ test("vitesseMoyenne : longueur de la voie divisée par le temps", () => {
   assert.ok(Math.abs((vitesseMoyenne([[0, 0], [0, 1]], 0, 3_600_000) ?? 0) - 111) <= 1);
   assert.equal(vitesseMoyenne([[0, 0], [0, 1]], 0, 0), null);
   assert.equal(vitesseMoyenne([[0, 0], [0, 10]], 0, 3_600_000), null); // 1 100 km/h : absurde
+});
+
+test("couperAuCreneau : tracé réduit au créneau, même position du train à chaque instant", () => {
+  // Un TGV sans arrêt : 300 points en ligne droite sur ~200 km, en 1 h.
+  const trace: [number, number][] = Array.from({ length: 300 }, (_, i) => [2 + i * 0.01, 48 + i * 0.002]);
+  const s = { id: "T", nom: "TGV", genre: "TGV", depuis: "A", vers: "B", depart: 0, arrivee: 3_600_000, retardMin: 0, tempsReel: false, trace };
+  const debut = 1_200_000, fin = debut + 180_000; // de la 20e à la 23e minute
+  const c = couperAuCreneau(s, debut, fin);
+  assert.ok(c.trace.length < 20, `tracé coupé (${c.trace.length} points)`);
+  assert.equal(c.depart, debut);
+  assert.equal(c.arrivee, fin);
+  for (const t of [debut, debut + 60_000, debut + 125_000, fin]) {
+    const a = pointSurTrace(s.trace, (t - s.depart) / (s.arrivee - s.depart));
+    const b = pointSurTrace(c.trace, (t - c.depart) / (c.arrivee - c.depart));
+    assert.ok(Math.abs(a.longitude - b.longitude) < 1e-4 && Math.abs(a.latitude - b.latitude) < 1e-4, `même position à ${t}`);
+  }
+  // Un tronçon entièrement dans le créneau reste tel quel.
+  assert.equal(couperAuCreneau({ ...s, depart: debut, arrivee: fin }, debut, fin).trace.length, 300);
 });

@@ -7,12 +7,16 @@ import { avionsPresDe, nomPays, revetementEnClair, type Aeroport } from "@/lib/l
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
 import MeteoAeroport from "./MeteoAeroport";
 import Webcams from "./Webcams";
-import { adresseLiveAtc } from "@/lib/liveatc.ts";
+import RadioTour from "./RadioTour";
 
 type Props = {
   aeroport: Aeroport;
   /** Les avions chargés sur la carte (zone visible). */
   avions: Avion[];
+  /** Tous les aéroports connus (pour la radio : aéroports écoutables proches). */
+  aeroports: Aeroport[];
+  /** Ouvrir la fiche d'un autre aéroport. */
+  surAeroport?: (a: Aeroport) => void;
   surAvion: (hex: string) => void;
   surFermer: () => void;
   replie: boolean;
@@ -22,7 +26,7 @@ type Props = {
 
 const TAILLES = { G: "Grand aéroport", M: "Aéroport moyen", P: "Petit aéroport" } as const;
 
-export default function FicheAeroport({ aeroport: a, avions, surAvion, surFermer, replie, surReduire, surDeplier }: Props) {
+export default function FicheAeroport({ aeroport: a, avions, aeroports, surAeroport, surAvion, surFermer, replie, surReduire, surDeplier }: Props) {
   const proches = avionsPresDe(a, avions);
   const titre = a.iata ? `${a.iata} · ${a.nom}` : a.nom;
   if (replie) {
@@ -57,13 +61,7 @@ export default function FicheAeroport({ aeroport: a, avions, surAvion, surFermer
         </p>
       )}
       <MeteoAeroport icao={a.id} />
-      <h3 className="fiche-sous-titre">📻 Radio de la tour de contrôle</h3>
-      <p className="fiche-note">
-        <a className="filtre" href={adresseLiveAtc(a.id)} target="_blank" rel="noreferrer">Écouter sur LiveATC.net</a>
-      </p>
-      <p className="fiche-note fiche-petit">
-        Le son est diffusé par LiveATC sur son propre site (Vigie ne le rediffuse pas). Seuls certains aéroports ont un flux, surtout hors de France : si la recherche ne trouve rien, c&apos;est qu&apos;aucun bénévole n&apos;écoute cette fréquence.
-      </p>
+      <RadioTour aeroport={a} aeroports={aeroports} surAeroport={surAeroport} />
       <h3 className="fiche-sous-titre">Avions autour (40 km, sous 12 000 ft)</h3>
       {proches.length === 0 ? (
         <p className="fiche-note">Aucun avion visible près de l&apos;aéroport pour l&apos;instant. Rapproche la carte pour charger ceux du coin.</p>

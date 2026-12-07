@@ -310,3 +310,42 @@ export function convertirDetailsTrain(reponse: unknown): DetailsTrain | null {
     trace,
   };
 }
+
+/**
+ * Ne garde d'un tronçon que la partie parcourue entre `debut` et `fin` (ms), avec ses heures.
+ * Un TGV sans arrêt sur 300 km envoyait tout son tracé, alors que la carte n'a besoin que des
+ * quelques kilomètres faits dans les 3 minutes demandées : en vue France entière, la réponse
+ * pesait 5 Mo. La position calculée par `pointSurTrace` reste la même (temps ∝ distance).
+ */
+export function couperAuCreneau(s: SegmentTrain, debut: number, fin: number): SegmentTrain {
+  const duree = s.arrivee - s.depart;
+  if (duree <= 0 || s.trace.length < 2 || (s.depart >= debut && s.arrivee <= fin)) return s;
+  const f0 = Math.max(0, (debut - s.depart) / duree), f1 = Math.min(1, (fin - s.depart) / duree);
+  if (f1 <= f0) return s;
+  const pt = (p: [number, number]) => ({ longitude: p[0], latitude: p[1] });
+  const longueurs = s.trace.slice(1).map((p, i) => distanceKm(pt(s.trace[i]), pt(p)));
+  const total = longueurs.reduce((a, b) => a + b, 0);
+  if (total === 0) return s;
+  const arrondi = (n: number) => Math.round(n * 1e5) / 1e5;
+  const point = (d: number): [number, number] => {
+    let reste = d;
+    for (let i = 0; i < longueurs.length; i++) {
+      if (reste <= longueurs[i] || i === longueurs.length - 1) {
+        const t = longueurs[i] > 0 ? Math.min(1, reste / longueurs[i]) : 0;
+        const [a, b] = [s.trace[i], s.trace[i + 1]];
+        return [arrondi(a[0] + (b[0] - a[0]) * t), arrondi(a[1] + (b[1] - a[1]) * t)];
+      }
+      reste -= longueurs[i];
+    }
+    return s.trace.at(-1)!;
+  };
+  const d0 = f0 * total, d1 = f1 * total;
+  const trace: [number, number][] = [point(d0)];
+  let cumul = 0;
+  for (let i = 0; i < longueurs.length; i++) {
+    cumul += longueurs[i];
+    if (cumul > d0 && cumul < d1) trace.push(s.trace[i + 1]);
+  }
+  trace.push(point(d1));
+  return { ...s, trace, depart: Math.round(s.depart + f0 * duree), arrivee: Math.round(s.depart + f1 * duree) };
+}

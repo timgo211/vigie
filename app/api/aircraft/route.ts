@@ -60,7 +60,13 @@ export async function GET(requete: Request) {
   }
 
   try {
-    const avions = convertirAvions(await demande());
+    const reponse = await demande();
+    const avions = convertirAvions(reponse);
+    // `vieille` : tous les services ont échoué, on ressert la dernière bonne réponse.
+    if ("vieille" in reponse && reponse.vieille) {
+      noterSource("avions", false, "services injoignables, dernière réponse resservie");
+      return NextResponse.json({ avions, vieille: true });
+    }
     noterSource("avions", true);
     return NextResponse.json({ avions });
   } catch (e) {

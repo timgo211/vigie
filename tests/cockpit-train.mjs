@@ -245,6 +245,14 @@ try {
   console.log("Suivi :", suivi.join(" ; "));
   console.log(`Ciel visible devant le train : ${Math.round(m.ciel * 100)} %, voie sous le train : ${Math.round(m.voie * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
   console.log(`Tuiles de relief servies : ${demandesRelief}, photos aériennes : ${demandesPhotos}`);
+  // Fluidité et coût : images par seconde et temps de calcul du navigateur sur 5 s
+  // (le Chrome de la CI n'a pas de carte graphique : comparer seulement d'un lancement à l'autre).
+  const cdp = await contexte.newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const temps = async () => (await cdp.send("Performance.getMetrics")).metrics.find((x) => x.name === "TaskDuration").value;
+  const t0 = await temps();
+  const ips = await page.evaluate(() => new Promise((ok) => { let n = 0; const d = performance.now(); const f = () => { n++; if (performance.now() - d < 5000) requestAnimationFrame(f); else ok(n / 5); }; requestAnimationFrame(f); }));
+  console.log(`Fluidité : ${Math.round(ips)} images/s affichées, calcul ${Math.round(((await temps()) - t0) / 5 * 100)} % du temps`);
   const e = m.ecartement;
   console.log(e ? `Écartement des rails / largeur du ballast : ${e.rapport.toFixed(2)} (vrai : 0,33), décentrage ${e.decentrage.toFixed(2)}` : "Écartement des rails : non mesuré");
   if (m.ciel < 0.6) rate = "la vue devant le train est bouchée (ou la caméra est sous le relief)";
