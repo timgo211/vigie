@@ -456,6 +456,8 @@ export default function Carte() {
   const [statsOuvert, setStatsOuvert] = useState(false);
   // Vue spéciale de l'élément choisi : 3D de l'extérieur, ou cockpit (à bord).
   const [vue, setVue] = useState<"3d" | "cockpit" | null>(null);
+  const vueRef = useRef(vue);
+  vueRef.current = vue;
   const [ciel, setCiel] = useState(false);
   const [espace, setEspace] = useState(false);
   const espaceRef = useRef(false);
@@ -1368,13 +1370,18 @@ export default function Carte() {
     document.addEventListener("visibilitychange", auRetour);
     // Quand l'utilisateur a fini de déplacer la carte, on recharge tout de suite
     // la nouvelle zone sans attendre le prochain tour.
+    // Sauf en vue 3D ou cockpit : là, c'est l'appli qui déplace la caméra pour suivre l'engin.
+    // Recharger à chaque fin de mouvement relançait la caméra, qui finissait un nouveau
+    // mouvement… : une boucle sans fin de chargements, et une caméra qui n'arrivait jamais
+    // dans la cabine (elle descendait pendant 15 s). Le tour normal (5 s) suffit.
     const carte = carteRef.current;
-    carte?.on("moveend", rafraichir);
+    const finDeMouvement = () => { if (!vueRef.current) rafraichir(); };
+    carte?.on("moveend", finDeMouvement);
     return () => {
       actif = false;
       clearTimeout(minuteur);
       document.removeEventListener("visibilitychange", auRetour);
-      carte?.off("moveend", rafraichir);
+      carte?.off("moveend", finDeMouvement);
     };
   }, [carteChargee, rafraichir]);
 
