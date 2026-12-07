@@ -4,7 +4,8 @@
 // À lancer avec l'appli démarrée en mode démo :
 //   ADSB_DEMO=1 AIS_DEMO=1 TRAINS_DEMO=1 PORT=3005 npm start
 //   npm run test:cockpit
-// Variables : VIGIE_URL (défaut http://localhost:3005), CHROME (chemin de Chrome).
+// Variables : VIGIE_URL (défaut http://localhost:3005), CHROME (chemin de Chrome),
+// CAPTURE (fichier .png où garder les captures d'écran).
 //
 // Les vraies tuiles de la carte ne sont pas utilisées : on fabrique de fausses tuiles avec une
 // halle de gare posée SUR la voie, 60 m devant le train, des maisons le long de la voie et une
@@ -51,6 +52,9 @@ const style = {
 
 const navigateur = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 const contexte = await navigateur.newContext({ ...devices["Pixel 7"] });
+// Rien d'extérieur (images satellite, avions en direct…) : le test ne dépend d'aucun autre site,
+// et la page reste légère pour le Chrome sans carte graphique de la CI.
+await contexte.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (r) => r.abort());
 await contexte.route(/tiles\.openfreemap\.org\/styles\//, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(style) }));
 await contexte.route(/glyphes\.local/, (r) => r.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) }));
 await contexte.route(/tuiles\.local/, (r) => {
