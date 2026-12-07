@@ -52,7 +52,7 @@ const ROUTES = [
   ["page d'accueil", "/"],
   ["avions", "/api/aircraft?lat=48.8&lon=2.3&dist=60"],
   ["bateaux", `/api/vessels?latMin=43.000&latMax=43.600&lonMin=4.800&lonMax=5.600`],
-  ["trains du monde", `/api/trains-monde?${ZONE}&zoom=10`],
+  ["trains du monde (Paris, zoom 10)", `/api/trains-monde?${ZONE}&zoom=10`],
   ["trains du monde (France entière, zoom 6)", "/api/trains-monde?latMin=42.000&latMax=51.000&lonMin=-5.000&lonMax=8.000&zoom=6"],
   ["bateaux (vue large)", "/api/vessels?latMin=42.000&latMax=51.000&lonMin=-5.000&lonMax=8.000"],
   ["trains France (gare)", "/api/trains?uic=87686006"],
@@ -91,7 +91,7 @@ const SOURCES = [
   ["adsb.lol (secours)", "https://api.adsb.lol/v2/lat/48.8/lon/2.3/dist/30"],
   ["OpenSky (dernier secours)", "https://opensky-network.org/api/states/all?lamin=48.5&lomin=2.0&lamax=49.0&lomax=2.6"],
   ["Open Waters", "https://ais.openwaters.io/v1/vessels?bbox=43.0,4.8,43.6,5.6"],
-  ["Transitous", `https://api.transitous.org/api/v6/map/trips?zoom=10&precision=4&min=48.6,1.9&max=49.1,2.8&startTime=${new Date().toISOString()}&endTime=${new Date(Date.now() + 120_000).toISOString()}`],
+  ["Transitous", `https://api.transitous.org/api/v6/map/trips?zoom=10&precision=4&min=48.6,1.9&max=49.1,2.8&startTime=${new Date().toISOString()}&endTime=${new Date(Date.now() + 180_000).toISOString()}`],
   ["METAR (aviationweather)", "https://aviationweather.gov/api/data/metar?ids=LFPG&format=json"],
   ["NOAA SWPC", "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"],
 ];

@@ -4,14 +4,15 @@ import type { Zone } from "./bateaux.ts";
 import { convertirSegments, couperAuCreneau, type SegmentTrain } from "./trains-monde.ts";
 
 const API = process.env.TRANSITOUS_API_URL ?? "https://api.transitous.org";
-const DELAI_MAX_MS = 10_000;
+/** Paris au zoom 10 : jusqu'à 14 Mo de réponse, il faut laisser le temps. */
+const DELAI_MAX_MS = 15_000;
 /** Les tronçons couvrent les 3 prochaines minutes ; on les garde 1 minute. */
 const FENETRE_MS = 3 * 60_000;
 const CACHE_MS = 60_000;
 /** Transitous demande de se présenter, avec un moyen de contact. */
 export const AGENT = "Vigie/1.0 (+https://github.com/timgo211/vigie)";
 
-const cache = new Map<string, { date: number; segments: SegmentTrain[] }>();
+const cache = new Map<string, { date: number; segments: SegmentTrain[]; dureeMs: number }>();
 /** Demandes en cours : la carte et la veille qui demandent la même zone partagent l'appel. */
 const enCours = new Map<string, Promise<SegmentTrain[]>>();
 
@@ -29,20 +30,21 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
   const haut = (n: number) => (Math.ceil(n * 10) / 10).toFixed(1);
   const cle = `${zoom}/${bas(zone.latMin)},${bas(zone.lonMin)},${haut(zone.latMax)},${haut(zone.lonMax)}`;
   const enCache = cache.get(cle);
-  if (enCache && Date.now() - enCache.date < CACHE_MS) return enCache.segments;
+  if (enCache && Date.now() - enCache.date < enCache.dureeMs) return enCache.segments;
 
   const deja = enCours.get(cle);
   if (deja) return deja;
   const z = { latMin: Number(bas(zone.latMin)), lonMin: Number(bas(zone.lonMin)), latMax: Number(haut(zone.latMax)), lonMax: Number(haut(zone.lonMax)) };
-  const demande = demanderDecoupe(z, zoom, 0)
+  const infos = { court: false };
+  const demande = demanderDecoupe(z, zoom, 0, Date.now(), infos)
     .then((segments) => {
       if (cache.size > 200) cache.clear();
-      cache.set(cle, { date: Date.now(), segments });
+      cache.set(cle, { date: Date.now(), segments, dureeMs: infos.court ? CACHE_COURT_MS : CACHE_MS });
       return segments;
     })
     .catch((e) => {
       // Transitous en panne : les tronçons gardés couvrent encore quelques minutes.
-      if (enCache && Date.now() - enCache.date < FENETRE_MS) return enCache.segments;
+      if (enCache && Date.now() - enCache.date < FENETRE_COURTE_MS) return enCache.segments;
       throw e;
     })
     .finally(() => enCours.delete(cle));
@@ -53,14 +55,14 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
 /** Transitous refuse (422 « too many trips ») une zone trop chargée (Paris au zoom 10). */
 export class TropDeTrains extends Error {}
 
-async function demander(zone: Zone, zoom: number, maintenant: number): Promise<SegmentTrain[]> {
+async function demander(zone: Zone, zoom: number, maintenant: number, fenetreMs: number): Promise<SegmentTrain[]> {
   // Précision des tracés conseillée par Transitous selon le zoom.
   const precision = zoom >= 11 ? 5 : zoom >= 8 ? 4 : 3;
   const f = (n: number) => n.toFixed(2);
   const adresse =
     `${API}/api/v6/map/trips?zoom=${zoom}&precision=${precision}` +
     `&min=${f(zone.latMin)},${f(zone.lonMin)}&max=${f(zone.latMax)},${f(zone.lonMax)}` +
-    `&startTime=${new Date(maintenant).toISOString()}&endTime=${new Date(maintenant + FENETRE_MS).toISOString()}`;
+    `&startTime=${new Date(maintenant).toISOString()}&endTime=${new Date(maintenant + fenetreMs).toISOString()}`;
   const reponse = await fetch(adresse, {
     signal: AbortSignal.timeout(DELAI_MAX_MS),
     cache: "no-store",
@@ -69,17 +71,23 @@ async function demander(zone: Zone, zoom: number, maintenant: number): Promise<S
   if (reponse.status === 422) throw new TropDeTrains("Transitous : trop de trains dans la zone");
   if (!reponse.ok) throw new Error(`Transitous a répondu ${reponse.status}`);
   // Seulement le bout de tracé utile pendant le créneau demandé (réponse bien plus légère).
-  return convertirSegments(await reponse.json(), precision).map((s) => couperAuCreneau(s, maintenant, maintenant + FENETRE_MS));
+  return convertirSegments(await reponse.json(), precision).map((s) => couperAuCreneau(s, maintenant, maintenant + fenetreMs));
 }
 
+/** Créneau raccourci pour une zone très chargée (Paris) : moins de tronçons par réponse. */
+const FENETRE_COURTE_MS = 90_000;
+/** Une réponse au créneau raccourci ne sert que 30 s (la carte la garde ensuite 55 s : 85 s < 90 s). */
+const CACHE_COURT_MS = 30_000;
+
 /**
- * Zone trop chargée : on la coupe en 4 et on demande chaque quart (une seule fois).
- * Un quart encore trop chargé est redemandé avec un zoom plus petit : Transitous ne
- * renvoie alors que les trains principaux (mieux que rien).
+ * Zone trop chargée (422) : on la coupe en 4 et on demande chaque quart. Un quart encore
+ * trop chargé est redemandé sur un créneau d'1 min 30 au lieu de 3 min (mesuré le 07/12 :
+ * Paris au zoom 10 passe sur 2 min, pas sur 3). Le nombre de trains dépend du créneau,
+ * pas du zoom. `infos.court` dit si un créneau raccourci a servi.
  */
-async function demanderDecoupe(zone: Zone, zoom: number, niveau: number, maintenant = Date.now()): Promise<SegmentTrain[]> {
+async function demanderDecoupe(zone: Zone, zoom: number, niveau: number, maintenant: number, infos: { court: boolean }, fenetreMs = FENETRE_MS): Promise<SegmentTrain[]> {
   try {
-    return await demander(zone, zoom, maintenant);
+    return await demander(zone, zoom, maintenant, fenetreMs);
   } catch (e) {
     if (!(e instanceof TropDeTrains)) throw e;
     if (niveau === 0) {
@@ -90,12 +98,15 @@ async function demanderDecoupe(zone: Zone, zoom: number, niveau: number, mainten
         { latMin: latM, latMax: zone.latMax, lonMin: zone.lonMin, lonMax: lonM },
         { latMin: latM, latMax: zone.latMax, lonMin: lonM, lonMax: zone.lonMax },
       ];
-      const parts = await Promise.all(quarts.map((q) => demanderDecoupe(q, zoom, 1, maintenant)));
+      const parts = await Promise.all(quarts.map((q) => demanderDecoupe(q, zoom, 1, maintenant, infos)));
       // Un train à cheval sur deux quarts revient deux fois : on ne le garde qu'une fois.
       const vus = new Set<string>();
       return parts.flat().filter((s) => { const k = `${s.id}/${s.depart}`; if (vus.has(k)) return false; vus.add(k); return true; });
     }
-    if (zoom > 6) return demanderDecoupe(zone, zoom - 3, niveau + 1, maintenant);
+    if (fenetreMs > FENETRE_COURTE_MS) {
+      infos.court = true;
+      return demanderDecoupe(zone, zoom, niveau + 1, maintenant, infos, FENETRE_COURTE_MS);
+    }
     throw e;
   }
 }
