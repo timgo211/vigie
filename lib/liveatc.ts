@@ -4,11 +4,10 @@
 // Vigie n'ouvre le lien que si LiveATC a vraiment un flux pour l'aéroport :
 // - en France (et outre-mer), la loi interdit de diffuser publiquement les échanges
 //   radio du contrôle aérien : LiveATC n'y a aucun flux, on ne cherche même pas ;
-// - ailleurs, le serveur de Vigie regarde la page de recherche de LiveATC
-//   (route /api/liveatc, résultat gardé 24 h) ;
+// - ailleurs, le serveur de Vigie regarde un catalogue public des flux LiveATC
+//   (route /api/liveatc, catalogue relu une fois par jour) ;
 // - sinon, on propose les aéroports couverts les plus proches.
 import { distanceKm } from "./distance.ts";
-import type { Aeroport } from "./lieux.ts";
 
 /** La page de recherche officielle de LiveATC pour un aéroport (code OACI, ex. LFPG). */
 export function adresseLiveAtc(icao: string): string {
@@ -25,33 +24,35 @@ export function raisonInterdiction(pays: string): string | null {
     : null;
 }
 
-/** Un code OACI « officiel » : 4 lettres (pas les identifiants locaux comme 07FA). */
-export function codeOaciValide(icao: string): boolean {
-  return /^[A-Z]{4}$/.test(icao);
-}
+/** Un aéroport qui a au moins un flux LiveATC en marche. */
+export type StationAtc = { icao: string; nom: string; latitude: number; longitude: number; pays: string | null };
 
 /**
- * Lit la page de recherche LiveATC : true si un flux existe, false si LiveATC
- * répond « not currently covered », null si la page n'est pas comprise.
+ * Lit le catalogue des flux LiveATC (stations.json, voir la route /api/liveatc) :
+ * on garde les aéroports qui ont au moins un flux « up ».
  */
-export function lirePageLiveAtc(html: string): boolean | null {
-  if (/not currently covered/i.test(html)) return false;
-  // Chaque flux a un lien d'écoute « listen.php?mount=… » (ou hlisten.php).
-  if (/listen\.php\?mount=/i.test(html)) return true;
-  return null;
+export function lireCatalogue(json: unknown): StationAtc[] {
+  const stations = (json as { stations?: unknown })?.stations;
+  if (!Array.isArray(stations)) return [];
+  const resultat: StationAtc[] = [];
+  for (const s of stations as Record<string, unknown>[]) {
+    const feeds = Array.isArray(s.feeds) ? (s.feeds as { status?: string }[]) : [];
+    if (typeof s.icao !== "string" || typeof s.lat !== "number" || typeof s.lon !== "number") continue;
+    if (!feeds.some((f) => f.status === "up")) continue;
+    resultat.push({
+      icao: s.icao.toUpperCase(), nom: typeof s.name === "string" && s.name ? s.name : s.icao.toUpperCase(),
+      latitude: s.lat, longitude: s.lon, pays: typeof s.country === "string" ? s.country : null,
+    });
+  }
+  return resultat;
 }
 
-/**
- * Les aéroports à tester pour « les plus proches couverts » : grands et moyens,
- * avec un vrai code OACI, hors pays où la diffusion est interdite, du plus proche
- * au plus loin (2 000 km au plus).
- */
-export function candidatsProches(centre: Aeroport, aeroports: Aeroport[], nombre = 10, rayonKm = 2000): { aeroport: Aeroport; distance: number }[] {
-  return aeroports
-    .filter((a) => a.id !== centre.id && a.taille !== "P" && codeOaciValide(a.id) && !raisonInterdiction(a.pays))
-    .map((a) => ({ aeroport: a, distance: distanceKm(centre, a) }))
-    .filter((c) => c.distance <= rayonKm)
-    // Les grands aéroports d'abord à distance proche : LiveATC les couvre plus souvent.
-    .sort((x, y) => (x.distance * (x.aeroport.taille === "G" ? 1 : 1.5)) - (y.distance * (y.aeroport.taille === "G" ? 1 : 1.5)))
+/** Les aéroports couverts les plus proches d'un point (2 000 km au plus), sans celui de départ. */
+export function plusProchesCouverts(stations: StationAtc[], centre: { latitude: number; longitude: number }, sauf = "", nombre = 3, rayonKm = 2000): (StationAtc & { distance: number })[] {
+  return stations
+    .filter((s) => s.icao !== sauf)
+    .map((s) => ({ ...s, distance: distanceKm(centre, s) }))
+    .filter((s) => s.distance <= rayonKm)
+    .sort((a, b) => a.distance - b.distance)
     .slice(0, nombre);
 }

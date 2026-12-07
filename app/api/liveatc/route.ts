@@ -1,53 +1,68 @@
-// Route serveur : /api/liveatc?icao=EHAM,LSZH → LiveATC a-t-il un flux radio pour ces aéroports ?
-// Réponse : { couverture: { EHAM: true, LSZH: false, XXXX: null } } (null = pas pu vérifier).
-// On lit seulement la page de recherche publique de LiveATC (aucun son ne passe par Vigie).
-// Résultat gardé 24 h (1 h si LiveATC n'a pas répondu) pour rester très discret.
+// Route serveur : /api/liveatc?icao=EHAM&lat=52.3&lon=4.76
+// → { couvert: true|false|null, proches: [aéroports couverts les plus proches] }
+// (couvert = null : catalogue indisponible, on ne sait pas).
+//
+// LiveATC protège son site contre les serveurs (Cloudflare) : on ne le contourne pas.
+// À la place, on lit le catalogue public « omarchy-liveatc-feeds » (licence MIT,
+// données des flux © LiveATC.net), refait chaque jour à partir de l'index de LiveATC.
+// Aucun son ne passe par Vigie : le bouton ouvre la page de LiveATC.
 import { NextResponse } from "next/server";
 import { noterSource } from "@/lib/etat-sources.ts";
-import { adresseLiveAtc, codeOaciValide, lirePageLiveAtc } from "@/lib/liveatc.ts";
+import { lireCatalogue, plusProchesCouverts, type StationAtc } from "@/lib/liveatc.ts";
 
 export const dynamic = "force-dynamic";
 
-const MAX_CODES = 12;
-const cache = new Map<string, { date: number; couvert: boolean | null }>();
+const ADRESSES = [
+  "https://raw.githubusercontent.com/WhiskeyTuesday/omarchy-liveatc-feeds/main/stations.json",
+  "https://whiskeytuesday.github.io/omarchy-liveatc-feeds/stations.json",
+];
+const CACHE_MS = 24 * 3_600_000;
 const ENTETES = { "User-Agent": "Vigie/1.0 (+https://github.com/timgo211/vigie)" };
+let catalogue: { date: number; stations: StationAtc[]; codes: Set<string> } | null = null;
+let dernierEchec = 0;
 
-async function verifier(icao: string): Promise<boolean | null> {
-  const enCache = cache.get(icao);
-  const duree = enCache?.couvert === null ? 3_600_000 : 86_400_000;
-  if (enCache && Date.now() - enCache.date < duree) return enCache.couvert;
-  let couvert: boolean | null = null;
-  try {
-    const r = await fetch(adresseLiveAtc(icao), { signal: AbortSignal.timeout(10_000), cache: "no-store", headers: ENTETES });
-    if (!r.ok) throw new Error(`LiveATC a répondu ${r.status}`);
-    couvert = lirePageLiveAtc(await r.text());
-    if (couvert === null) throw new Error("page LiveATC non comprise");
-    noterSource("liveatc", true);
-  } catch (e) {
-    noterSource("liveatc", false, e instanceof Error ? e.message : String(e));
-    // Mieux vaut l'ancien résultat que rien.
-    if (enCache && enCache.couvert !== null) return enCache.couvert;
+async function chargerCatalogue(): Promise<typeof catalogue> {
+  if (catalogue && Date.now() - catalogue.date < CACHE_MS) return catalogue;
+  // Après un échec, on attend 10 minutes avant de réessayer.
+  if (Date.now() - dernierEchec < 10 * 60_000) return catalogue;
+  let erreur = "";
+  for (const url of ADRESSES) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(15_000), cache: "no-store", headers: ENTETES });
+      if (!r.ok) throw new Error(`${new URL(url).host} a répondu ${r.status}`);
+      const stations = lireCatalogue(await r.json());
+      if (stations.length < 100) throw new Error(`catalogue trop petit (${stations.length})`);
+      catalogue = { date: Date.now(), stations, codes: new Set(stations.map((s) => s.icao)) };
+      noterSource("liveatc", true);
+      return catalogue;
+    } catch (e) {
+      erreur += (erreur ? " ; " : "") + (e instanceof Error ? e.message : String(e));
+    }
   }
-  if (cache.size > 2000) cache.clear();
-  cache.set(icao, { date: Date.now(), couvert });
-  return couvert;
+  dernierEchec = Date.now();
+  noterSource("liveatc", false, erreur);
+  return catalogue; // l'ancien catalogue, s'il existe, vaut mieux que rien
 }
 
 export async function GET(requete: Request) {
-  const codes = [...new Set((new URL(requete.url).searchParams.get("icao") ?? "")
-    .toUpperCase().split(",").map((c) => c.trim()).filter(codeOaciValide))].slice(0, MAX_CODES);
-  if (codes.length === 0) return NextResponse.json({ erreur: "Code OACI invalide." }, { status: 400 });
-  const couverture: Record<string, boolean | null> = {};
+  const params = new URL(requete.url).searchParams;
+  const icao = (params.get("icao") ?? "").trim().toUpperCase();
+  const lat = Number(params.get("lat"));
+  const lon = Number(params.get("lon"));
+  if (params.get("lat") === null || params.get("lon") === null || !/^[A-Z0-9]{3,4}$/.test(icao) || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    return NextResponse.json({ erreur: "Paramètres invalides (icao, lat, lon)." }, { status: 400 });
+  }
+  let cat = catalogue;
   if (process.env.ADSB_DEMO === "1") {
-    // Démo : quelques grands aéroports « couverts » pour voir l'affichage.
-    for (const c of codes) couverture[c] = ["EHAM", "LSZH", "LSGG", "EBBR", "EGLL", "KJFK"].includes(c);
-    return NextResponse.json({ couverture });
+    const { stationsAtcExemple } = await import("@/lib/exemple-sources.ts");
+    const stations = stationsAtcExemple();
+    cat = { date: Date.now(), stations, codes: new Set(stations.map((s) => s.icao)) };
+  } else {
+    cat = await chargerCatalogue();
   }
-  // 4 demandes à la fois au plus, pour ne pas charger LiveATC.
-  for (let i = 0; i < codes.length; i += 4) {
-    const lot = codes.slice(i, i + 4);
-    const res = await Promise.all(lot.map(verifier));
-    lot.forEach((c, j) => { couverture[c] = res[j]; });
-  }
-  return NextResponse.json({ couverture });
+  if (!cat) return NextResponse.json({ couvert: null, proches: [] });
+  const couvert = cat.codes.has(icao);
+  const proches = couvert ? [] : plusProchesCouverts(cat.stations, { latitude: lat, longitude: lon }, icao)
+    .map((s) => ({ icao: s.icao, nom: s.nom, distance: Math.round(s.distance * 10) / 10 }));
+  return NextResponse.json({ couvert, proches });
 }

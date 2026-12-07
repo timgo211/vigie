@@ -5,56 +5,34 @@
 import { useEffect, useState } from "react";
 import { formaterDistance } from "@/lib/distance.ts";
 import type { Aeroport } from "@/lib/lieux.ts";
-import { adresseLiveAtc, candidatsProches, codeOaciValide, raisonInterdiction } from "@/lib/liveatc.ts";
+import { adresseLiveAtc, raisonInterdiction } from "@/lib/liveatc.ts";
 
-type Couverture = Record<string, boolean | null>;
-type Proche = { aeroport: Aeroport; distance: number };
-
-async function demander(codes: string[]): Promise<Couverture> {
-  const r = await fetch(`/api/liveatc?icao=${codes.join(",")}`);
-  if (!r.ok) throw new Error(String(r.status));
-  return ((await r.json()) as { couverture?: Couverture }).couverture ?? {};
-}
+type Proche = { icao: string; nom: string; distance: number };
+type Reponse = { couvert: boolean | null; proches: Proche[] };
 
 export default function RadioTour({ aeroport: a, aeroports, surAeroport }: {
   aeroport: Aeroport;
-  /** Tous les aéroports connus (pour chercher les plus proches couverts). */
+  /** Tous les aéroports connus (pour ouvrir la fiche d'un aéroport proche). */
   aeroports: Aeroport[];
   surAeroport?: (a: Aeroport) => void;
 }) {
   const interdit = raisonInterdiction(a.pays);
-  const oaci = codeOaciValide(a.id);
-  // undefined = on vérifie ; true/false = réponse de LiveATC ; null = pas pu vérifier.
-  const [couvert, setCouvert] = useState<boolean | null | undefined>(undefined);
-  const [proches, setProches] = useState<Proche[] | undefined>(undefined);
+  // undefined = on vérifie ; null = le serveur n'a pas pu vérifier.
+  const [reponse, setReponse] = useState<Reponse | null | undefined>(undefined);
 
   useEffect(() => {
     let actif = true;
-    setCouvert(undefined);
-    setProches(undefined);
-    const chercherProches = () => {
-      const candidats = candidatsProches(a, aeroports);
-      if (candidats.length === 0) { setProches([]); return; }
-      demander(candidats.map((c) => c.aeroport.id))
-        .then((cv) => { if (actif) setProches(candidats.filter((c) => cv[c.aeroport.id] === true).sort((x, y) => x.distance - y.distance).slice(0, 3)); })
-        .catch(() => { if (actif) setProches([]); });
-    };
-    if (interdit || !oaci) {
-      setCouvert(false);
-      chercherProches();
-    } else {
-      demander([a.id])
-        .then((cv) => {
-          if (!actif) return;
-          const c = cv[a.id] ?? null;
-          setCouvert(c);
-          if (c === false) chercherProches();
-        })
-        .catch(() => { if (actif) setCouvert(null); });
-    }
+    setReponse(undefined);
+    fetch(`/api/liveatc?icao=${encodeURIComponent(a.id)}&lat=${a.latitude}&lon=${a.longitude}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: Reponse | null) => { if (actif) setReponse(d && d.couvert !== null ? d : null); })
+      .catch(() => { if (actif) setReponse(null); });
     return () => { actif = false; };
-    // aeroports.length : relancer quand la liste finit de charger.
-  }, [a, interdit, oaci, aeroports.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a.id, a.latitude, a.longitude]);
+
+  // En France, jamais de bouton actif, quoi que dise le catalogue.
+  const couvert = interdit ? false : reponse === undefined ? undefined : reponse === null ? null : reponse.couvert;
+  const proches = reponse?.proches ?? [];
 
   return (
     <>
@@ -73,7 +51,7 @@ export default function RadioTour({ aeroport: a, aeroports, surAeroport }: {
           <p className="fiche-note">
             <a className="filtre" href={adresseLiveAtc(a.id)} target="_blank" rel="noreferrer">Chercher sur LiveATC.net</a>
           </p>
-          <p className="fiche-note fiche-petit">Vigie n&apos;a pas pu vérifier si cet aéroport a un flux (LiveATC ne répond pas). Si LiveATC indique « not currently covered », aucun flux n&apos;existe pour lui.</p>
+          <p className="fiche-note fiche-petit">Vigie n&apos;a pas pu vérifier si cet aéroport a un flux. Si LiveATC indique « not currently covered », aucun flux n&apos;existe pour lui.</p>
         </>
       )}
       {couvert === false && (
@@ -82,27 +60,28 @@ export default function RadioTour({ aeroport: a, aeroports, surAeroport }: {
             <button className="filtre" disabled aria-disabled="true">Écoute non disponible</button>
           </p>
           <p className="fiche-note fiche-petit">
-            {interdit ?? (oaci
-              ? "Aucun bénévole ne diffuse la radio de cet aéroport sur LiveATC pour l'instant."
-              : "Cet aérodrome n'a pas de code OACI : LiveATC ne le couvre pas.")}
+            {interdit ?? "Aucun bénévole ne diffuse la radio de cet aéroport sur LiveATC pour l'instant."}
           </p>
-          {proches === undefined && <p className="fiche-note fiche-petit">Recherche des aéroports écoutables les plus proches…</p>}
-          {proches && proches.length > 0 && (
+          {reponse === undefined && <p className="fiche-note fiche-petit">Recherche des aéroports écoutables les plus proches…</p>}
+          {proches.length > 0 && (
             <>
               <p className="fiche-note">À écouter près d&apos;ici :</p>
               <ul className="fiche-liste">
-                {proches.map(({ aeroport: p, distance }) => (
-                  <li key={p.id}>
-                    <a href={adresseLiveAtc(p.id)} target="_blank" rel="noreferrer">📻 {p.iata ? `${p.iata} · ` : ""}{p.nom}</a>
-                    {" "}({formaterDistance(distance)})
-                    {surAeroport && <> · <button className="lien" onClick={() => surAeroport(p)}>voir la fiche</button></>}
-                  </li>
-                ))}
+                {proches.map((p) => {
+                  const fiche = aeroports.find((x) => x.id === p.icao);
+                  return (
+                    <li key={p.icao}>
+                      <a href={adresseLiveAtc(p.icao)} target="_blank" rel="noreferrer">📻 {fiche?.iata ? `${fiche.iata} · ` : ""}{fiche?.nom ?? p.nom}</a>
+                      {" "}({formaterDistance(p.distance)})
+                      {fiche && surAeroport && <> · <button className="lien" onClick={() => surAeroport(fiche)}>voir la fiche</button></>}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
-          {proches && proches.length === 0 && (
-            <p className="fiche-note fiche-petit">Aucun aéroport écoutable trouvé dans les environs.</p>
+          {reponse && proches.length === 0 && (
+            <p className="fiche-note fiche-petit">Aucun aéroport écoutable à moins de 2 000 km.</p>
           )}
         </>
       )}

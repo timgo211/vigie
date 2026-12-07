@@ -8,13 +8,7 @@ test("adresseLiveAtc : lien de recherche LiveATC avec le code OACI", () => {
   assert.equal(adresseLiveAtc("a&b"), "https://www.liveatc.net/search/?icao=A%26B");
 });
 
-import { candidatsProches, codeOaciValide, lirePageLiveAtc, raisonInterdiction } from "./liveatc.ts";
-import type { Aeroport } from "./lieux.ts";
-
-const aero = (id: string, pays: string, latitude: number, longitude: number, taille: "G" | "M" | "P" = "G"): Aeroport => ({
-  id, iata: null, nom: id, latitude, longitude, altitudeFt: null, taille, pays, ville: null,
-  volsReguliers: true, wikipedia: null, site: null, pistes: [],
-});
+import { lireCatalogue, plusProchesCouverts, raisonInterdiction } from "./liveatc.ts";
 
 test("raisonInterdiction : France et outre-mer interdits, ailleurs possible", () => {
   assert.match(raisonInterdiction("FR") ?? "", /interdit/);
@@ -23,29 +17,29 @@ test("raisonInterdiction : France et outre-mer interdits, ailleurs possible", ()
   assert.equal(raisonInterdiction("US"), null);
 });
 
-test("codeOaciValide : 4 lettres seulement", () => {
-  assert.equal(codeOaciValide("EHAM"), true);
-  assert.equal(codeOaciValide("07FA"), false);
-  assert.equal(codeOaciValide("EHA"), false);
+const CATALOGUE = {
+  generated: 1, source: "test",
+  stations: [
+    { icao: "EHAM", name: "Schiphol", country: "NL", lat: 52.31, lon: 4.76, feeds: [{ mount: "eham_twr", status: "up" }] },
+    { icao: "LSGG", name: "Geneva", country: "CH", lat: 46.24, lon: 6.11, feeds: [{ mount: "lsgg", status: "up" }] },
+    { icao: "lszh", name: null, country: "CH", lat: 47.46, lon: 8.55, feeds: [{ mount: "lszh", status: "up" }] },
+    { icao: "EBXX", name: "Panne", country: "BE", lat: 50.9, lon: 4.48, feeds: [{ mount: "x", status: "down" }] },
+    { icao: "KJFK", name: "JFK", country: "US", lat: 40.64, lon: -73.78, feeds: [{ mount: "kjfk", status: "up" }] },
+    { icao: "BAD", name: "Sans position", feeds: [{ status: "up" }] },
+  ],
+};
+
+test("lireCatalogue : garde les aéroports avec un flux en marche", () => {
+  const s = lireCatalogue(CATALOGUE);
+  assert.deepEqual(s.map((x) => x.icao), ["EHAM", "LSGG", "LSZH", "KJFK"]);
+  assert.equal(s[2].nom, "LSZH");
+  assert.deepEqual(lireCatalogue(null), []);
 });
 
-test("lirePageLiveAtc : couvert, non couvert, page inconnue", () => {
-  assert.equal(lirePageLiveAtc("<title>ERROR: Sorry, LFPG is not currently covered by LiveATC.net</title>"), false);
-  assert.equal(lirePageLiveAtc('<a href="/hlisten.php?mount=eham_twr&icao=eham">Listen</a>'), true);
-  assert.equal(lirePageLiveAtc("<html>Just a moment...</html>"), null);
-});
-
-test("candidatsProches : hors France, sans petits terrains, du plus proche au plus loin", () => {
-  const cdg = aero("LFPG", "FR", 49.01, 2.55);
-  const liste = [
-    cdg,
-    aero("LFPO", "FR", 48.72, 2.38), // France : exclu
-    aero("EBBR", "BE", 50.9, 4.48),
-    aero("EHAM", "NL", 52.31, 4.76),
-    aero("EGLL", "GB", 51.47, -0.45),
-    aero("EBXX", "BE", 50.5, 3.0, "P"), // petit : exclu
-    aero("07FA", "BE", 50.5, 3.1, "M"), // pas de code OACI : exclu
-    aero("KJFK", "US", 40.64, -73.78), // trop loin
-  ];
-  assert.deepEqual(candidatsProches(cdg, liste).map((c) => c.aeroport.id), ["EBBR", "EGLL", "EHAM"]);
+test("plusProchesCouverts : les 3 plus proches de Paris, sans New York", () => {
+  const cdg = { latitude: 49.01, longitude: 2.55 };
+  const p = plusProchesCouverts(lireCatalogue(CATALOGUE), cdg, "LFPG");
+  assert.deepEqual(p.map((x) => x.icao), ["EHAM", "LSGG", "LSZH"]);
+  assert.ok(p[0].distance > 300 && p[0].distance < 450);
+  assert.deepEqual(plusProchesCouverts(lireCatalogue(CATALOGUE), { latitude: 52.31, longitude: 4.76 }, "EHAM", 1).map((x) => x.icao), ["LSZH"]);
 });
