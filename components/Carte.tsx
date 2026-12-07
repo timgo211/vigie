@@ -17,6 +17,8 @@ import { ajouterHistorique } from "@/lib/historique.ts";
 import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
+import { arbresVersGeoJSON, DETAIL_ARBRES, planterArbres, type Vegetation } from "@/lib/arbres.ts";
+import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
 import AutourDeMoi, { type Proche } from "./AutourDeMoi";
@@ -252,7 +254,8 @@ async function ajouterIcone(carte: CarteMapLibre, nom: string, adresse: string) 
 }
 
 /** Les couches de la carte 3D (relief, ombrage, bâtiments, forêts). */
-const COUCHES_DECOR_3D = ["batiments-3d", "arbres-3d", "ombrage-relief"];
+// Les forêts « en bloc » (arbres-3d) ne sont plus affichées : des arbres un par un les remplacent.
+const COUCHES_DECOR_3D = ["batiments-3d", "ombrage-relief"];
 /** Relief un peu accentué (×1,5) : les montagnes se voient mieux. */
 const ACCENT_RELIEF = 1.5;
 
@@ -299,6 +302,36 @@ function ajouterDecor3D(carte: CarteMapLibre) {
       },
     }, "objet3d");
   }
+  // Façades avec fenêtres (images dessinées dans lib/facades.ts) et toits, pour le mode détaillé.
+  for (const f of facades(modeSombre())) {
+    if (!carte.hasImage(f.nom)) carte.addImage(f.nom, { width: f.largeur, height: f.hauteur, data: f.donnees });
+  }
+  if (!carte.getLayer("toits-3d") && tuilesCarte && carte.getLayer("batiments-3d")) {
+    const hauteur = ["coalesce", ["get", "render_height"], 8];
+    carte.addLayer({
+      id: "toits-3d", type: "fill-extrusion", source: tuilesCarte, "source-layer": "building", minzoom: 14,
+      layout: { visibility: "none" },
+      paint: {
+        "fill-extrusion-color": EXPRESSION_TOIT as unknown as string,
+        "fill-extrusion-base": hauteur as unknown as number,
+        "fill-extrusion-height": ["+", hauteur, 0.7] as unknown as number,
+        "fill-extrusion-opacity": 0.95,
+      },
+    }, "objet3d");
+  }
+  // Arbres un par un (calculés autour de la caméra, voir l'étape « Arbres » plus bas).
+  if (!carte.getSource("arbres-vie")) {
+    carte.addSource("arbres-vie", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    carte.addLayer({
+      id: "arbres-vie", type: "fill-extrusion", source: "arbres-vie", minzoom: 13,
+      paint: {
+        "fill-extrusion-color": ["get", "couleur"],
+        "fill-extrusion-base": ["get", "bas"],
+        "fill-extrusion-height": ["get", "haut"],
+        "fill-extrusion-vertical-gradient": true,
+      },
+    }, "objet3d");
+  }
   // Le ciel (sinon, au-dessus de l'horizon, la carte inclinée laisse un vide blanc).
   carte.setSky(modeSombre()
     ? { "sky-color": "#0b1d3a", "horizon-color": "#1e3a5f", "fog-color": "#1f2937", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4, "atmosphere-blend": 0 }
@@ -307,6 +340,7 @@ function ajouterDecor3D(carte: CarteMapLibre) {
   if (!carte.getLayer("arbres-3d") && tuilesCarte) {
     carte.addLayer({
       id: "arbres-3d", type: "fill-extrusion", source: tuilesCarte, "source-layer": "landcover", minzoom: 13,
+      layout: { visibility: "none" },
       filter: ["==", ["get", "class"], "wood"],
       paint: {
         "fill-extrusion-color": modeSombre() ? "#1f3d24" : "#5f8f4e",
@@ -318,10 +352,25 @@ function ajouterDecor3D(carte: CarteMapLibre) {
   }
 }
 
+/**
+ * Niveau de détail de la 3D : façades avec fenêtres, toits et arbres nombreux quand
+ * l'économie de batterie est coupée ; version légère (couleurs unies) sinon.
+ */
+let detail3D = true;
+
+/** Applique le niveau de détail aux bâtiments (façades, toits) selon qu'ils sont affichés. */
+function appliquerDetail3D(carte: CarteMapLibre) {
+  if (!carte.getLayer("batiments-3d")) return;
+  carte.setPaintProperty("batiments-3d", "fill-extrusion-pattern", detail3D ? EXPRESSION_FACADE : undefined);
+  const visibles = carte.getLayoutProperty("batiments-3d", "visibility") !== "none";
+  if (carte.getLayer("toits-3d")) carte.setLayoutProperty("toits-3d", "visibility", visibles && detail3D ? "visible" : "none");
+}
+
 /** Montre ou cache la carte 3D (relief, bâtiments, forêts). */
 function montrerDecor3D(carte: CarteMapLibre, oui: boolean, relief = oui) {
   if (oui) ajouterDecor3D(carte);
   for (const id of COUCHES_DECOR_3D) if (carte.getLayer(id)) carte.setLayoutProperty(id, "visibility", oui ? "visible" : "none");
+  appliquerDetail3D(carte);
   // On ne touche au relief que s'il change (le remettre recharge toutes ses tuiles).
   if (relief !== !!carte.getTerrain()) carte.setTerrain(relief ? { source: "relief", exaggeration: ACCENT_RELIEF } : null);
 }
@@ -689,10 +738,11 @@ export default function Carte() {
         } }, premierTexte);
       }
       carte.setLayoutProperty("satellite", "visibility", "visible");
-      // En cockpit, les forêts en volume font de gros blocs verts, et les bâtiments
-      // des murs géants pour un train ou un bateau : on les cache.
+      // En cockpit, les forêts en bloc sont remplacées par des arbres un par un ;
+      // les bâtiments restent, avec leurs façades en mode détaillé.
       if (carte.getLayer("arbres-3d")) carte.setLayoutProperty("arbres-3d", "visibility", "none");
-      if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", estAvion ? "visible" : "none");
+      if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", "visible");
+      appliquerDetail3D(carte);
       if (cockpitAuSol) {
         // Caméra DANS la cabine (poste de conduite, passerelle) : on se place à la
         // position de l'engin, à hauteur des yeux, et on regarde droit devant vers
@@ -1559,9 +1609,71 @@ export default function Carte() {
     for (const id of ["trajet-avenir", "trajet-debut", "trajet-fait", "trajet-passe", "trajet-aeroports", "trajet-aeroports-noms"]) {
       montrer(id, !cockpitSolActif);
     }
-    // Ni bâtiments ni forêts en volume en cabine (des murs devant le pare-brise).
-    if (cockpitSolActif) for (const id of ["batiments-3d", "arbres-3d"]) montrer(id, false);
+    // Pas de forêts en bloc en cabine (des murs verts devant le pare-brise) : les arbres un par un les remplacent.
+    if (cockpitSolActif) montrer("arbres-3d", false);
   }, [cockpitSolActif, calques, carteChargee]);
+
+  // 5 ter. Niveau de détail selon l'économie de batterie (demande de Tim) :
+  // détaillé = pleine résolution de l'écran, façades avec fenêtres, toits, jusqu'à 900 arbres ;
+  // économe = résolution réduite, couleurs unies, 180 arbres au plus.
+  const detaille = !economie.active;
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!carteChargee || !carte) return;
+    detail3D = detaille;
+    appliquerDetail3D(carte);
+    carte.setPixelRatio(detaille ? window.devicePixelRatio : Math.min(window.devicePixelRatio, 1.25));
+  }, [detaille, carteChargee]);
+
+  // 5 quater. Arbres un par un autour de la caméra, en vue 3D, en cockpit et sur la carte 3D.
+  // Recalculés seulement quand la caméra s'est déplacée (au plus toutes les 3 s).
+  const arbresActifs = carteChargee && (vue !== null || carte3d);
+  useEffect(() => {
+    const carte = carteRef.current;
+    if (!arbresActifs || !carte) return;
+    let dernier: { lon: number; lat: number; detail: boolean } | null = null;
+    let quand = 0;
+    const planter = () => {
+      if (!carte.getSource("arbres-vie")) return;
+      const centre = carte.getCenter();
+      if (carte.getZoom() < 13.5) {
+        (carte.getSource("arbres-vie") as GeoJSONSource).setData({ type: "FeatureCollection", features: [] });
+        dernier = null;
+        return;
+      }
+      const bouge = !dernier || dernier.detail !== detaille
+        || Math.hypot((centre.lng - dernier.lon) * 76_000, (centre.lat - dernier.lat) * 111_000) > 150;
+      if (!bouge || Date.now() - quand < 3000) return;
+      quand = Date.now();
+      dernier = { lon: centre.lng, lat: centre.lat, detail: detaille };
+      const tuiles = Object.entries(carte.getStyle().sources).find(([, src]) => src.type === "vector")?.[0];
+      if (!tuiles) return;
+      // Forêts, prés, parcs… lus dans les tuiles déjà chargées (rien à télécharger en plus).
+      const vegetation: Vegetation[] = [];
+      for (const [couche, classe] of [["landcover", null], ["park", "park"]] as const) {
+        for (const f of carte.querySourceFeatures(tuiles, { sourceLayer: couche })) {
+          const c = classe ?? String(f.properties?.class ?? "");
+          const g = f.geometry;
+          if (g.type === "Polygon") vegetation.push({ classe: c, anneaux: g.coordinates as [number, number][][] });
+          else if (g.type === "MultiPolygon") for (const poly of g.coordinates) vegetation.push({ classe: c, anneaux: poly as [number, number][][] });
+        }
+      }
+      const arbres = planterArbres(vegetation, { latitude: centre.lat, longitude: centre.lng }, DETAIL_ARBRES[detaille ? "detaille" : "econome"]);
+      (carte.getSource("arbres-vie") as GeoJSONSource).setData(arbresVersGeoJSON(arbres, detaille ? 8 : 5));
+    };
+    ajouterDecor3D(carte);
+    if (carte.getLayer("arbres-vie")) carte.setLayoutProperty("arbres-vie", "visibility", "visible");
+    planter();
+    carte.on("moveend", planter);
+    carte.on("idle", planter);
+    const minuteur = setInterval(planter, 3000);
+    return () => {
+      carte.off("moveend", planter);
+      carte.off("idle", planter);
+      clearInterval(minuteur);
+      if (carte.getLayer("arbres-vie")) carte.setLayoutProperty("arbres-vie", "visibility", "none");
+    };
+  }, [arbresActifs, detaille]);
 
   // 6. Mode "autour de moi" : dessiner le cercle et cadrer la carte dessus.
   useEffect(() => {
