@@ -44,3 +44,27 @@ test("codeCompagnie : AFR1234 → AFR, pas les immatriculations", () => {
 test("compterValeurs : du plus fréquent au plus rare, sans vides", () => {
   assert.deepEqual(compterValeurs(["A320", null, "B738", "A320", undefined, ""]), [["A320", 2], ["B738", 1]]);
 });
+
+test("optionsCompletes : toutes les options, même à 0, avec le nombre visible", async () => {
+  const { optionsCompletes, debutDe, TYPES_BATEAU, compterGenres } = await import("./filtres.ts");
+  const o = optionsCompletes(TYPES_BATEAU, ["Cargo", "Cargo", "Pêche", null, "Inconnu-X"]);
+  assert.equal(o.length, TYPES_BATEAU.length + 1, "toutes les options + la valeur inconnue");
+  assert.deepEqual(o[0], ["Cargo", 2]);
+  assert.ok(o.some(([v, n]) => v === "Voilier" && n === 0));
+  assert.ok(o.some(([v, n]) => v === "Inconnu-X" && n === 1));
+  // Regroupement par début : « Falcon 9 Block 5 » compte dans « Falcon 9 ».
+  const f = optionsCompletes(["Falcon 9", "Electron"], ["Falcon 9 Block 5", "Falcon 9 Block 5", "Electron"], debutDe);
+  assert.deepEqual(f, [["Falcon 9", 2], ["Electron", 1]]);
+  assert.equal(optionsCompletes(["A", "B"], []).every(([, n]) => n === 0), true);
+  assert.equal(compterGenres([]).tous, 0);
+});
+
+test("filtres bus/tram séparés des trains, bateau sans type = Autre", async () => {
+  const { filtrerTrains, filtrerBateaux, SANS_FILTRE, lireFiltres } = await import("./filtres.ts");
+  const t = [{ id: "a", genre: "Régional" }, { id: "b", genre: "Bus", urbain: true }, { id: "c", genre: "Tram", urbain: true }] as never[];
+  assert.deepEqual(filtrerTrains(t, { ...SANS_FILTRE, typeUrbain: "Tram" }).map((x: { id: string }) => x.id), ["a", "c"]);
+  assert.deepEqual(filtrerTrains(t, { ...SANS_FILTRE, typeTrain: "Régional" }).map((x: { id: string }) => x.id), ["a", "b", "c"]);
+  assert.equal(filtrerBateaux([{ type: null }, { type: "Cargo" }] as never[], { ...SANS_FILTRE, typeBateau: "Autre" }).length, 1);
+  assert.equal(lireFiltres({ typeUrbain: "Bus" }).typeUrbain, "Bus");
+  assert.equal(lireFiltres({}).typeUrbain, "");
+});

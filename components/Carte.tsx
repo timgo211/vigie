@@ -45,7 +45,7 @@ import FicheAeroport from "./FicheAeroport";
 import FichePort from "./FichePort";
 import { convertirAeroports, convertirPorts, type Aeroport, type Port } from "@/lib/lieux.ts";
 import HistoriqueAlertes from "./Historique";
-import { filtrerAvions, filtrerBateaux, filtrerTrains, codeCompagnie, compterValeurs, filtresActifs, lireFiltres, SANS_FILTRE, type FiltresDetail } from "@/lib/filtres.ts";
+import { filtrerAvions, filtrerBateaux, filtrerTrains, codeCompagnie, compterGenres, debutDe, optionsCompletes, NOMS_COMPAGNIES, NOMS_TYPES_AVION, TYPES_BATEAU, TYPES_TRAIN, TYPES_URBAIN, filtresActifs, lireFiltres, SANS_FILTRE, type FiltresDetail } from "@/lib/filtres.ts";
 import FicheAvion from "./FicheAvion";
 import FicheBateau from "./FicheBateau";
 import FicheGare from "./FicheGare";
@@ -2107,10 +2107,12 @@ export default function Carte() {
         <FiltresPlus
           filtres={filtres}
           surChangement={changerFiltres}
-          compagnies={compterValeurs(avions.map((x) => codeCompagnie(x.indicatif)))}
-          typesAvions={compterValeurs(avions.map((x) => x.type))}
-          typesBateaux={compterValeurs(bateaux.map((b) => b.type))}
-          typesTrains={compterValeurs(trains.map((t) => t.genre))}
+          genres={compterGenres(avions)}
+          compagnies={optionsCompletes(Object.keys(NOMS_COMPAGNIES), avions.map((x) => codeCompagnie(x.indicatif)))}
+          typesAvions={optionsCompletes(Object.keys(NOMS_TYPES_AVION), avions.map((x) => x.type), debutDe)}
+          typesBateaux={optionsCompletes(TYPES_BATEAU, bateaux.map((b) => b.type ?? "Autre"))}
+          typesTrains={optionsCompletes(TYPES_TRAIN, trains.filter((t) => !t.urbain).map((t) => t.genre))}
+          typesUrbains={optionsCompletes(TYPES_URBAIN, trains.filter((t) => t.urbain).map((t) => t.genre))}
           surFermer={() => setFiltresOuvert(false)}
         />
       )}

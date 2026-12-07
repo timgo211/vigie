@@ -131,6 +131,27 @@ const BASES: Record<string, string> = {
 
 export function nomPays(code: string): string { return PAYS[code] ?? code; }
 
+// Listes complètes pour les menus de filtres de la vue Espace (chaque option avec son nombre, 0 compris).
+export const LISTE_CONSTELLATIONS: string[] = [...new Set(CONSTELLATIONS.map(([, nom]) => nom)), "Autres"];
+export const LISTE_PAYS_SAT: string[] = [...new Set(Object.values(PAYS))];
+export const LISTE_TYPES_OBJET: string[] = Object.values(TYPES);
+/** Familles de fusées : « Falcon 9 » regroupe « Falcon 9 Block 5 », etc. */
+export const FAMILLES_FUSEES = [
+  "Falcon 9", "Falcon Heavy", "Starship", "Electron", "Neutron", "New Glenn", "New Shepard", "Vulcan", "Atlas V", "Antares", "Minotaur",
+  "Firefly Alpha", "Ariane 6", "Vega", "Soyuz", "Angara", "Proton", "Long March", "Kuaizhou", "Ceres-1", "Zhuque", "Tianlong", "Gravity",
+  "Kinetica", "Jielong", "Hyperbola", "PSLV", "GSLV", "LVM3", "SSLV", "H3", "H-IIA", "Epsilon", "Nuri", "Shavit", "Simorgh", "Qaem", "Eris",
+  "Spectrum", "RFA One",
+];
+/** Agences et entreprises de lancement (noms de Launch Library 2, le début suffit). */
+export const AGENCES_LANCEMENT = [
+  "SpaceX", "Rocket Lab", "Blue Origin", "United Launch Alliance", "Northrop Grumman", "Firefly Aerospace", "NASA", "Arianespace",
+  "European Space Agency", "Russian Federal Space Agency (ROSCOSMOS)", "China Aerospace Science and Technology Corporation",
+  "ExPace", "Galactic Energy", "LandSpace", "Space Pioneer", "CAS Space", "iSpace", "Orienspace", "Indian Space Research Organization",
+  "Japan Aerospace Exploration Agency", "Mitsubishi Heavy Industries", "Korea Aerospace Research Institute", "Israel Aerospace Industries",
+  "Iranian Space Agency", "Gilmour Space Technologies", "Isar Aerospace", "Rocket Factory Augsburg", "Skyroot Aerospace",
+];
+
+
 /** Les éléments orbitaux (format JSON « OMM » de CelesTrak) → satellites prêts à calculer. */
 export function lireSatellites(elements: unknown, groupe: string): Satellite[] {
   if (!Array.isArray(elements)) return [];
@@ -242,6 +263,9 @@ const TYPES_MISSION: Record<string, string> = {
   "Planetary Science": "Exploration planétaire", Astrophysics: "Astronomie", "Test Flight": "Vol d'essai", Tourism: "Tourisme",
   "Technology Demonstration": "Démonstration", Robotic: "Robotique", Dedicated: "Mission dédiée", Heliophysics: "Soleil",
 };
+
+export const LISTE_PAYS_LANCEMENT: string[] = [...new Set(Object.values(PAYS_EN))];
+export const LISTE_MISSIONS: string[] = Object.values(TYPES_MISSION);
 
 const STATUTS: Record<string, string> = {
   Go: "Prêt (feu vert)", TBC: "À confirmer", TBD: "Date à préciser", Hold: "En attente",
