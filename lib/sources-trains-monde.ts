@@ -1,7 +1,7 @@
 // Côté serveur : demander à Transitous les trains qui roulent dans une zone.
 // Utilisé par la carte (/api/trains-monde) et par les alertes (veille).
 import type { Zone } from "./bateaux.ts";
-import { convertirSegments, type SegmentTrain } from "./trains-monde.ts";
+import { convertirSegments, couperAuCreneau, type SegmentTrain } from "./trains-monde.ts";
 
 const API = process.env.TRANSITOUS_API_URL ?? "https://api.transitous.org";
 const DELAI_MAX_MS = 10_000;
@@ -53,10 +53,9 @@ export async function segmentsDansZone(zone: Zone, zoom: number): Promise<Segmen
 /** Transitous refuse (422 « too many trips ») une zone trop chargée (Paris au zoom 10). */
 export class TropDeTrains extends Error {}
 
-async function demander(zone: Zone, zoom: number): Promise<SegmentTrain[]> {
+async function demander(zone: Zone, zoom: number, maintenant: number): Promise<SegmentTrain[]> {
   // Précision des tracés conseillée par Transitous selon le zoom.
   const precision = zoom >= 11 ? 5 : zoom >= 8 ? 4 : 3;
-  const maintenant = Date.now();
   const f = (n: number) => n.toFixed(2);
   const adresse =
     `${API}/api/v6/map/trips?zoom=${zoom}&precision=${precision}` +
@@ -69,7 +68,8 @@ async function demander(zone: Zone, zoom: number): Promise<SegmentTrain[]> {
   });
   if (reponse.status === 422) throw new TropDeTrains("Transitous : trop de trains dans la zone");
   if (!reponse.ok) throw new Error(`Transitous a répondu ${reponse.status}`);
-  return convertirSegments(await reponse.json(), precision);
+  // Seulement le bout de tracé utile pendant le créneau demandé (réponse bien plus légère).
+  return convertirSegments(await reponse.json(), precision).map((s) => couperAuCreneau(s, maintenant, maintenant + FENETRE_MS));
 }
 
 /**
@@ -77,9 +77,9 @@ async function demander(zone: Zone, zoom: number): Promise<SegmentTrain[]> {
  * Un quart encore trop chargé est redemandé avec un zoom plus petit : Transitous ne
  * renvoie alors que les trains principaux (mieux que rien).
  */
-async function demanderDecoupe(zone: Zone, zoom: number, niveau: number): Promise<SegmentTrain[]> {
+async function demanderDecoupe(zone: Zone, zoom: number, niveau: number, maintenant = Date.now()): Promise<SegmentTrain[]> {
   try {
-    return await demander(zone, zoom);
+    return await demander(zone, zoom, maintenant);
   } catch (e) {
     if (!(e instanceof TropDeTrains)) throw e;
     if (niveau === 0) {
@@ -90,12 +90,12 @@ async function demanderDecoupe(zone: Zone, zoom: number, niveau: number): Promis
         { latMin: latM, latMax: zone.latMax, lonMin: zone.lonMin, lonMax: lonM },
         { latMin: latM, latMax: zone.latMax, lonMin: lonM, lonMax: zone.lonMax },
       ];
-      const parts = await Promise.all(quarts.map((q) => demanderDecoupe(q, zoom, 1)));
+      const parts = await Promise.all(quarts.map((q) => demanderDecoupe(q, zoom, 1, maintenant)));
       // Un train à cheval sur deux quarts revient deux fois : on ne le garde qu'une fois.
       const vus = new Set<string>();
       return parts.flat().filter((s) => { const k = `${s.id}/${s.depart}`; if (vus.has(k)) return false; vus.add(k); return true; });
     }
-    if (zoom > 6) return demanderDecoupe(zone, zoom - 3, niveau + 1);
+    if (zoom > 6) return demanderDecoupe(zone, zoom - 3, niveau + 1, maintenant);
     throw e;
   }
 }
