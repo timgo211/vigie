@@ -6,7 +6,8 @@
 //   ADSB_DEMO=1 AIS_DEMO=1 TRAINS_DEMO=1 PORT=3005 npm start
 //   npm run test:cockpit
 // Variables : VIGIE_URL (défaut http://localhost:3005), CHROME (chemin de Chrome),
-// CAPTURE (fichier .png où garder les captures d'écran), GRILLE=1 (écran en lettres dans le journal).
+// CAPTURE (fichier .png où garder les captures d'écran), GRILLE=1 (écran en lettres dans le journal),
+// ECART (m entre la position estimée et la voie, 100 par défaut), ECONOMIE=1 (économie de batterie).
 //
 // Les vraies tuiles de la carte ne sont pas utilisées : on fabrique de fausses tuiles avec une
 // voie à côté de la position estimée du train, une halle de gare posée SUR la voie, 60 m devant, des maisons le long de la voie et une
@@ -108,6 +109,23 @@ function tuileRelief(z, x, y) {
 const tuilesRelief = new Map();
 let demandesRelief = 0;
 
+/** Fausse photo aérienne (IGN) : un champ vert rayé, assez différent du ballast et du ciel. */
+function photoChamp() {
+  const ligne = 256 * 3 + 1, brut = Buffer.alloc(ligne * 256);
+  for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
+    const i = py * ligne + 1 + px * 3, raie = Math.floor((px + py) / 16) % 2;
+    brut[i] = raie ? 96 : 120; brut[i + 1] = raie ? 138 : 160; brut[i + 2] = raie ? 70 : 88;
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(256, 0);
+  ihdr.writeUInt32BE(256, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), morceauPng("IHDR", ihdr), morceauPng("IDAT", deflateSync(brut)), morceauPng("IEND", Buffer.alloc(0))]);
+}
+const PHOTO = photoChamp();
+let demandesPhotos = 0;
+
 const navigateur = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 // Écran de téléphone, mais 1 pixel par point : le Chrome sans carte graphique de la CI dessine
 // la 3D bien plus vite (avec les 2,6 pixels par point du Pixel 7, il lui fallait 15 s).
@@ -132,6 +150,14 @@ await contexte.route(/elevation-tiles-prod\/terrarium\/\d+\/\d+\/\d+\.png/, (r) 
   r.fulfill({ status: 200, contentType: "image/png", body: tuilesRelief.get(cle) });
 });
 
+// Photos aériennes IGN (data.geopf.fr) : en mode détaillé, elles doivent être demandées.
+await contexte.route(/data\.geopf\.fr\/wmts/, (r) => {
+  demandesPhotos++;
+  r.fulfill({ status: 200, contentType: "image/png", body: PHOTO });
+});
+
+// ECONOMIE=1 : même test en économie de batterie (moins de détails).
+if (process.env.ECONOMIE) await contexte.addInitScript(() => localStorage.setItem("vigie-economie", JSON.stringify("oui")));
 const page = await contexte.newPage();
 const erreurs = [];
 page.on("pageerror", (e) => erreurs.push(e.message));
@@ -171,10 +197,12 @@ try {
       // vrai, 1,507 m (1,435 m + un rail) pour 4,6 m de ballast, soit environ 0,33, bien centré.
       const estRail = (r, v, b) => r > 180 && Math.abs(r - b) < 30 && Math.abs(r - v) < 20 && !(b > r + 40);
       const estBallast = (r, v, b) => r >= v && v >= b && r - b >= 12 && r > 50 && r < 200;
+      // Bords lissés (anticrénelage) : entre un rail et le ballast, des gris intermédiaires.
+      const estVoie = (r, v, b) => estRail(r, v, b) || estBallast(r, v, b) || (Math.abs(r - v) < 20 && Math.abs(v - b) < 25 && r > 60 && r < 235);
       const rapports = [];
       for (let y = Math.round(img.height * 0.4); y < img.height * 0.6; y += 3) {
         const ligne = g.getImageData(0, y, img.width, 1).data;
-        const sorte = (x) => (estRail(ligne[x * 4], ligne[x * 4 + 1], ligne[x * 4 + 2]) ? "R" : estBallast(ligne[x * 4], ligne[x * 4 + 1], ligne[x * 4 + 2]) ? "L" : ".");
+        const sorte = (x) => (estRail(ligne[x * 4], ligne[x * 4 + 1], ligne[x * 4 + 2]) ? "R" : estVoie(ligne[x * 4], ligne[x * 4 + 1], ligne[x * 4 + 2]) ? "L" : ".");
         const milieu = Math.round(img.width / 2);
         let a = milieu, b = milieu;
         if (sorte(milieu) === ".") continue;
@@ -216,12 +244,13 @@ try {
   }
   console.log("Suivi :", suivi.join(" ; "));
   console.log(`Ciel visible devant le train : ${Math.round(m.ciel * 100)} %, voie sous le train : ${Math.round(m.voie * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
-  console.log(`Tuiles de relief servies : ${demandesRelief}`);
+  console.log(`Tuiles de relief servies : ${demandesRelief}, photos aériennes : ${demandesPhotos}`);
   const e = m.ecartement;
   console.log(e ? `Écartement des rails / largeur du ballast : ${e.rapport.toFixed(2)} (vrai : 0,33), décentrage ${e.decentrage.toFixed(2)}` : "Écartement des rails : non mesuré");
   if (m.ciel < 0.6) rate = "la vue devant le train est bouchée (ou la caméra est sous le relief)";
   else if (m.voie < 0.4) rate = "les rails ne sont pas dessinés sous le train";
   else if (!demandesRelief) rate = "le relief n'a pas été chargé";
+  else if (!demandesPhotos && !process.env.ECONOMIE) rate = "les photos aériennes IGN n'ont pas été demandées";
   else if (!e || e.rapport < 0.26 || e.rapport > 0.4 || e.decentrage > 0.1) rate = "les rails ne sont pas à l'écartement réel (ou pas centrés sur la voie)";
 } catch (e) {
   rate = e.message.split("\n")[0];
