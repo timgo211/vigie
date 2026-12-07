@@ -25,4 +25,4 @@ jobs:
       - name: Mesurer le site en ligne
         env:
           CHROME: /usr/bin/google-chrome
-        run: node scripts/sante-production.mjs | tee sante.json
+        run: node scripts/essai-transitous.mjs
