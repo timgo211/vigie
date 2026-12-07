@@ -5,7 +5,7 @@
 //   ADSB_DEMO=1 AIS_DEMO=1 TRAINS_DEMO=1 PORT=3005 npm start
 //   npm run test:cockpit
 // Variables : VIGIE_URL (défaut http://localhost:3005), CHROME (chemin de Chrome),
-// CAPTURE (fichier .png où garder les captures d'écran).
+// CAPTURE (fichier .png où garder les captures d'écran), GRILLE=1 (écran en lettres dans le journal).
 //
 // Les vraies tuiles de la carte ne sont pas utilisées : on fabrique de fausses tuiles avec une
 // halle de gare posée SUR la voie, 60 m devant le train, des maisons le long de la voie et une
@@ -51,7 +51,9 @@ const style = {
 };
 
 const navigateur = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-const contexte = await navigateur.newContext({ ...devices["Pixel 7"] });
+// Écran de téléphone, mais 1 pixel par point : le Chrome sans carte graphique de la CI dessine
+// la 3D bien plus vite (avec les 2,6 pixels par point du Pixel 7, il lui fallait 15 s).
+const contexte = await navigateur.newContext({ ...devices["Pixel 7"], deviceScaleFactor: 1 });
 // Rien d'extérieur (images satellite, avions en direct…) : le test ne dépend d'aucun autre site,
 // et la page reste légère pour le Chrome sans carte graphique de la CI.
 await contexte.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (r) => r.abort());
