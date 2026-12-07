@@ -37,13 +37,15 @@ test("Transitous : zone trop chargée (422) → coupée en 4 quarts, trains fusi
   } finally { globalThis.fetch = vrai; }
 });
 
-test("Transitous : un quart encore trop chargé → redemandé avec un zoom plus petit", async () => {
+test("Transitous : un quart encore trop chargé → redemandé sur un créneau plus court (1 min 30)", async () => {
   const journal: URL[] = [];
-  simuler((u) => (Number(u.searchParams.get("zoom")) >= 10 ? { status: 422 } : { status: 200, json: [troncon("IC-" + u.searchParams.get("min"))] }), journal);
+  const creneau = (u: URL) => Date.parse(u.searchParams.get("endTime")!) - Date.parse(u.searchParams.get("startTime")!);
+  simuler((u) => (creneau(u) > 100_000 ? { status: 422 } : { status: 200, json: [troncon("IC-" + u.searchParams.get("min"))] }), journal);
   try {
     const s = await segmentsDansZone({ latMin: 45.6, latMax: 46.1, lonMin: 4.6, lonMax: 5.2 }, 10);
     assert.equal(s.length, 4);
-    assert.ok(journal.some((u) => u.searchParams.get("zoom") === "7"));
+    assert.equal(journal.filter((u) => creneau(u) === 90_000).length, 4);
+    assert.ok(journal.every((u) => u.searchParams.get("zoom") === "10"));
   } finally { globalThis.fetch = vrai; }
 });
 
@@ -56,7 +58,7 @@ test("Transitous : panne → les tronçons gardés servent encore ; deux demande
     const [a, b] = await Promise.all([segmentsDansZone(zone, 9), segmentsDansZone(zone, 9)]);
     assert.equal(journal.length, 1);
     assert.equal(a.length, 1); assert.equal(b.length, 1);
-    t.mock.timers.enable({ apis: ["Date"], now: debut + 90_000 }); // cache d'1 min expiré
+    t.mock.timers.enable({ apis: ["Date"], now: debut + 75_000 }); // cache d'1 min expiré, panne de moins d'1 min 30
     simuler(() => ({ status: 503 }), journal);
     assert.equal((await segmentsDansZone(zone, 9)).length, 1);
     t.mock.timers.setTime(debut + 5 * 60_000); // trop vieux : la panne remonte
