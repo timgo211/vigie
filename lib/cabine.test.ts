@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COULOIR, couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers } from "./cabine.ts";
+import { COULOIR, COULOIR_VILLE, couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers } from "./cabine.ts";
 
 const distanceM = (a: [number, number], b: [number, number]) =>
   Math.hypot((a[0] - b[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 111_320);
@@ -41,4 +41,21 @@ test("filtreHorsCouloir : expression « distance » sur la ligne du couloir", ()
   assert.equal(f[1][1].type, "LineString");
   assert.deepEqual(f[1][1].coordinates, c.ligne);
   assert.equal(f[2], COULOIR.margeM);
+});
+
+test("en ville : le couloir suit le trajet de la ligne, avec une marge étroite", () => {
+  // Une rue vers l'est sur 200 m, puis vers le nord.
+  const coin = pointVers(2.35, 48.85, 90, 200);
+  const trace: [number, number][] = [pointVers(2.35, 48.85, 90, -100), [2.35, 48.85], pointVers(2.35, 48.85, 90, 100), coin, pointVers(coin[0], coin[1], 0, 300), pointVers(coin[0], coin[1], 0, 900)];
+  const ici = pointVers(2.35, 48.85, 90, 50);
+  const c = couloirDevant(ici[0], ici[1], 90, COULOIR_VILLE, trace);
+  assert.equal(c.ligne.length, 6, "derrière, ici, puis 3 points du trajet devant");
+  assert.deepEqual(c.ligne[3], coin, "le couloir tourne au coin de la rue");
+  assert.equal((filtreHorsCouloir(c) as unknown[])[2], COULOIR_VILLE.margeM);
+  assert.ok(COULOIR_VILLE.margeM <= 5, "les façades de la rue restent visibles");
+  // Trajet loin de l'engin : tout droit.
+  assert.equal(couloirDevant(3, 45, 90, COULOIR_VILLE, trace).ligne.length, 2);
+  // Changer de réglages oblige à refaire le couloir.
+  assert.equal(couloirARefaire(c, ici[0], ici[1], 90, COULOIR), true);
+  assert.equal(couloirARefaire(c, ici[0], ici[1], 90, COULOIR_VILLE), false);
 });

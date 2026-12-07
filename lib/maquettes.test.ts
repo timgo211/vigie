@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agrandissement, genreAvion, genreBateau, maquette, styleCockpit } from "./maquettes.ts";
+import { agrandissement, couleurLigne, genreAvion, genreBateau, genreRoulant, LONGUEUR, maquette, pieces, styleCockpit } from "./maquettes.ts";
 
 test("genre d'avion selon la catégorie et le type", () => {
   assert.equal(genreAvion({ type: "A320" }), "ligne");
@@ -34,4 +34,32 @@ test("la maquette est tournée selon le cap et posée à la bonne hauteur", () =
 test("agrandie quand on dézoome, taille réelle quand on zoome", () => {
   assert.ok(agrandissement("ligne", 8, 48) > 50);
   assert.equal(agrandissement("ligne", 19, 48), 1);
+});
+
+test("bus, tram, métro, RER et train ont chacun leur maquette", () => {
+  assert.equal(genreRoulant({ genre: "Bus", urbain: true }), "bus");
+  assert.equal(genreRoulant({ genre: "Tram", urbain: true }), "tram");
+  assert.equal(genreRoulant({ genre: "Métro", urbain: true }), "metro");
+  assert.equal(genreRoulant({ genre: "Train de banlieue" }), "rer");
+  assert.equal(genreRoulant({ genre: "Grande vitesse" }), "train");
+  assert.equal(styleCockpit("bus"), "train");
+  // Longueur réelle de chaque maquette (du point le plus en arrière au plus en avant).
+  const longueur = (g: Parameters<typeof pieces>[0]) => {
+    const ys = pieces(g, "#f00").flatMap((p) => p.forme.map(([, y]) => y));
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  for (const g of ["bus", "tram", "metro", "rer"] as const) assert.ok(Math.abs(longueur(g) - LONGUEUR[g]) < 3, `${g} : ${longueur(g)} m`);
+  // Formes différentes : un bus est trapu, un tram a un pantographe, un RER a deux étages.
+  const hauteur = (g: Parameters<typeof pieces>[0]) => Math.max(...pieces(g, "#f00").map((p) => p.haut));
+  assert.ok(hauteur("bus") < 3.6 && hauteur("tram") > 4.5 && hauteur("rer") > 4.2);
+  // La couleur de la ligne est bien utilisée.
+  assert.ok(pieces("metro", "#123456").some((p) => p.couleur === "#123456"));
+});
+
+test("couleur de ligne lue dans les horaires", () => {
+  assert.equal(couleurLigne("FFCD00"), "#ffcd00");
+  assert.equal(couleurLigne("#00a88f"), "#00a88f");
+  assert.equal(couleurLigne(""), null);
+  assert.equal(couleurLigne("rouge"), null);
+  assert.equal(couleurLigne(undefined), null);
 });

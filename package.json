@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types lib/*.test.ts",
     "test:cockpit": "node tests/cockpit-train.mjs",
+    "test:cockpit-bus": "node tests/cockpit-bus.mjs",
     "test:parcours": "node tests/parcours-mobile.mjs"
   },
   "dependencies": {
