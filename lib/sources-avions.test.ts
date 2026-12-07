@@ -70,11 +70,21 @@ test("téléphone : appel direct à adsb.fi, puis repli sur le serveur après un
 });
 
 test("voyant de panne : panne puis réussite", () => {
+  const etat = (t: number) => tableauSources(t).find((s) => s.id === "metar")!;
   noterSource("metar", false, "délai dépassé", 1000);
-  assert.equal(tableauSources().find((s) => s.id === "metar")?.etat, "panne");
+  // Un seul échec : passager, pas de voyant (mais le détail le dit).
+  assert.equal(etat(1500).etat, "inconnu");
+  assert.match(etat(1500).detail ?? "", /délai dépassé/);
+  noterSource("metar", false, "délai dépassé", 1200);
+  assert.equal(etat(1500).etat, "panne");
+  // Plus de 30 min sans nouvel essai : la panne n'est plus comptée.
+  assert.notEqual(etat(1200 + 31 * 60_000).etat, "panne");
   noterSource("metar", true, "", 2000);
-  const l = tableauSources().find((s) => s.id === "metar")!;
+  const l = etat(2500);
   assert.equal(l.etat, "ok");
+  assert.equal(l.detail, null);
+  noterSource("metar", false, "délai dépassé", 3000);
+  assert.equal(etat(3500).etat, "ok", "un échec après une réussite : toujours OK");
   assert.equal(enPanne({ ok: 2000, panne: { date: 1000, detail: "" } }), false);
   assert.equal(tableauSources().find((s) => s.id === "webcams")?.etat, "inconnu");
 });

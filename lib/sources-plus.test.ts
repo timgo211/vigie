@@ -70,3 +70,23 @@ test("API SNCF : heure de Paris, retard, direction, supprimé", () => {
   assert.equal(ter.destination, "Lyon Part Dieu");
   assert.equal(d.find((x) => x.numero === "6168")!.supprime, true);
 });
+
+test("metarDepuisTexte : fichier texte NOAA (secours)", async () => {
+  const { metarDepuisTexte } = await import("./metar.ts");
+  const m = metarDepuisTexte("2026/12/07 05:00\nLFPG 070500Z 22012G25KT 9999 BKN015 OVC030 08/M02 Q1013 NOSIG\n")!;
+  assert.equal(m.brut.slice(0, 4), "LFPG");
+  assert.equal(m.heure, Date.UTC(2026, 11, 7, 5, 0));
+  assert.equal(m.ventDirection, 220);
+  assert.equal(m.ventNoeuds, 12);
+  assert.equal(m.rafalesNoeuds, 25);
+  assert.equal(m.temperature, 8);
+  assert.equal(m.pointRosee, -2);
+  assert.equal(m.qnh, 1013);
+  assert.equal(m.visibilite, "10 km ou plus");
+  assert.deepEqual(m.nuages, ["Fragmenté à 460 m", "Couvert à 910 m"]);
+  const us = metarDepuisTexte("2026/12/07 05:00\nKJFK 070451Z VRB03KT 3000 M01/M03 A2992\n")!;
+  assert.equal(us.ventDirection, "variable");
+  assert.equal(us.qnh, 1013);
+  assert.equal(us.visibilite, "3,0 km");
+  assert.equal(metarDepuisTexte("n'importe quoi"), null);
+});
