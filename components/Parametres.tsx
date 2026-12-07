@@ -129,7 +129,7 @@ export default function Parametres({ theme, surTheme, calme, surCalme, choixPass
               <span>
                 <strong>{s.nom}</strong>
                 <small>
-                  {s.etat === "ok" && s.depuis ? `OK, ${ilYa(s.depuis)}` : s.etat === "panne" && s.depuis ? `En panne depuis ${ilYa(s.depuis)}${s.detail ? ` (${s.detail})` : ""}` : "Pas encore utilisée depuis le démarrage du serveur"}
+                  {s.etat === "ok" && s.depuis ? `OK, ${ilYa(s.depuis)}${s.detail ? ` (${s.detail})` : ""}` : s.etat === "panne" && s.depuis ? `En panne depuis ${ilYa(s.depuis)}${s.detail ? ` (${s.detail})` : ""}` : s.detail ? `Pas encore de réponse (${s.detail})` : "Pas encore utilisée depuis le démarrage du serveur"}
                 </small>
               </span>
             </li>

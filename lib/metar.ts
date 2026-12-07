@@ -62,3 +62,36 @@ export function convertirMetar(reponse: unknown): Metar | null {
     categorie: typeof m.fltCat === "string" ? m.fltCat : null,
   };
 }
+
+/**
+ * Source de secours : le fichier texte de la NOAA (tgftp.nws.noaa.gov), 2 lignes :
+ * la date puis le METAR brut. On en tire l'essentiel (vent, température, pression, visibilité).
+ */
+export function metarDepuisTexte(texte: string): Metar | null {
+  const lignes = texte.trim().split(/\r?\n/);
+  const brut = (lignes.length > 1 ? lignes[1] : lignes[0] ?? "").trim();
+  if (!/^[A-Z0-9]{4} \d{6}Z/.test(brut)) return null;
+  const date = lignes.length > 1 ? Date.parse(lignes[0].trim().replace(/\//g, "-").replace(" ", "T") + ":00Z") : NaN;
+  const vent = brut.match(/ (VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?KT\b/);
+  const temp = brut.match(/ (M?\d{2})\/(M?\d{2})?\b/);
+  const deg = (t: string | undefined) => (t ? (t.startsWith("M") ? -Number(t.slice(1)) : Number(t)) : null);
+  const qnh = brut.match(/ Q(\d{4})\b/);
+  const qnhPouces = brut.match(/ A(\d{4})\b/);
+  const vis = brut.match(/ (\d{4}) /);
+  const nuages = [...brut.matchAll(/ (FEW|SCT|BKN|OVC|VV)(\d{3})/g)].map(
+    ([, c, h]) => `${COUVERTURE[c]} à ${Math.round((Number(h) * 100 * 0.3048) / 10) * 10} m`,
+  );
+  return {
+    brut,
+    heure: Number.isFinite(date) ? date : null,
+    temperature: temp ? deg(temp[1]) : null,
+    pointRosee: temp ? deg(temp[2]) : null,
+    ventDirection: vent ? (vent[1] === "VRB" ? "variable" : Number(vent[1])) : null,
+    ventNoeuds: vent ? Number(vent[2]) : null,
+    rafalesNoeuds: vent?.[3] ? Number(vent[3]) : null,
+    visibilite: / CAVOK\b/.test(brut) || vis?.[1] === "9999" ? "10 km ou plus" : vis ? `${(Number(vis[1]) / 1000).toFixed(1).replace(".", ",")} km` : null,
+    qnh: qnh ? Number(qnh[1]) : qnhPouces ? Math.round(Number(qnhPouces[1]) * 0.3386389) : null,
+    nuages,
+    categorie: null,
+  };
+}
