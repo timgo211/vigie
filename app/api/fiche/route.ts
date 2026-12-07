@@ -1,7 +1,7 @@
 // Route serveur : /api/fiche?genre=modele&code=A20N ou /api/fiche?genre=compagnie&code=AFR
 // Descriptif et photo pour les fiches des statistiques (Wikipédia, adsbdb.com pour les compagnies).
 import { NextResponse } from "next/server";
-import { adresseWiki, codeValide, convertirCompagnie, convertirWiki, recherchesWiki, type FicheStats } from "@/lib/fiche-stats.ts";
+import { adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki, type FicheStats } from "@/lib/fiche-stats.ts";
 import { NOMS_COMPAGNIES, NOMS_TYPES_AVION } from "@/lib/filtres.ts";
 import { limiter } from "@/lib/securite.ts";
 
@@ -24,7 +24,10 @@ async function lireJSON(adresse: string): Promise<unknown> {
 async function chercherWiki(genre: FicheStats["genre"], nom: string) {
   for (const { langue, demande } of recherchesWiki(genre, nom)) {
     const resume = convertirWiki(await lireJSON(adresseWiki(langue, demande)));
-    if (resume) return resume;
+    if (!resume) continue;
+    // Article français sans image (souvent le cas des compagnies) : on prend celle de l'article anglais.
+    if (!resume.photo && langue === "fr") return completerPhoto(resume, convertirWiki(await lireJSON(adresseWiki("en", { titre: nom }))));
+    return resume;
   }
   return null;
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adresseWiki, codeValide, convertirCompagnie, convertirWiki, recherchesWiki } from "./fiche-stats.ts";
+import { adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki } from "./fiche-stats.ts";
 
 // Réponse de l'API Wikipédia (formatversion=2), raccourcie.
 const reponseWiki = {
@@ -62,4 +62,13 @@ test("convertirCompagnie (adsbdb) et codeValide", () => {
   assert.equal(codeValide("compagnie", "AF1"), false);
   assert.equal(codeValide("modele", "A20N/../x"), false);
   assert.equal(codeValide("autre", "AFR"), false);
+});
+
+test("completerPhoto : image de l'article anglais quand le français n'en a pas", () => {
+  const fr = { titre: "Air France", extrait: "Air France est la compagnie aérienne nationale française.", photo: null, lien: "https://fr.wikipedia.org/wiki/Air_France" };
+  const en = { titre: "Air France", extrait: "Air France is the flag carrier of France.", photo: "https://upload.wikimedia.org/x.png", lien: "https://en.wikipedia.org/wiki/Air_France" };
+  assert.deepEqual(completerPhoto(fr, en), { ...fr, photo: en.photo, lienPhoto: en.lien });
+  assert.equal(completerPhoto(fr, null), fr);
+  const avecPhoto = { ...fr, photo: "https://upload.wikimedia.org/y.jpg" };
+  assert.equal(completerPhoto(avecPhoto, en), avecPhoto, "on garde la photo française");
 });
