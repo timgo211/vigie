@@ -3,7 +3,17 @@
 // le nom et le pays des compagnies d'adsbdb.com. Ce fichier ne contient que les calculs.
 
 /** Résumé d'un article Wikipédia : titre, premières phrases, image principale, lien. */
-export type ResumeWiki = { titre: string; extrait: string; photo: string | null; lien: string };
+export type ResumeWiki = {
+  titre: string; extrait: string; photo: string | null; lien: string;
+  /** Article d'où vient la photo, si ce n'est pas le même (photo prise sur Wikipédia en anglais). */
+  lienPhoto?: string;
+};
+
+/** Ajoute la photo d'un autre article (ex. Wikipédia en anglais) à un résumé qui n'en a pas. */
+export function completerPhoto(resume: ResumeWiki, autre: ResumeWiki | null): ResumeWiki {
+  if (resume.photo || !autre?.photo) return resume;
+  return { ...resume, photo: autre.photo, lienPhoto: autre.lien };
+}
 
 /** Fiche d'un modèle (A20N…) ou d'une compagnie (AFR…), renvoyée par /api/fiche. */
 export type FicheStats = {

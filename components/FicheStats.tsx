@@ -104,10 +104,10 @@ export default function FicheStats({ choix, surRetour, surChoisir }: {
       {etat === "chargement" && <p className="autour-note">Chargement de la fiche…</p>}
       {etat === "erreur" && <p className="autour-note">Fiche indisponible pour le moment.</p>}
       {wiki?.photo && (
-        <a className="vol-photo" href={wiki.lien} target="_blank" rel="noreferrer">
+        <a className="vol-photo" href={wiki.lienPhoto ?? wiki.lien} target="_blank" rel="noreferrer">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={wiki.photo} alt={`Image : ${wiki.titre}`} loading="lazy" />
-          <span>Wikipédia</span>
+          <span>{wiki.lienPhoto ? "Wikipédia (anglais)" : "Wikipédia"}</span>
         </a>
       )}
       {fiche?.genre === "compagnie" && (fiche.pays || fiche.iata || fiche.indicatifRadio) && (
