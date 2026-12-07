@@ -19,7 +19,7 @@ import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
 import { couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir } from "@/lib/cabine.ts";
-import { accrocherALaVoie, altitudeCabine, VOIE } from "@/lib/voie.ts";
+import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, enMetres, RAILS, VOIE } from "@/lib/voie.ts";
 import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
 import { arreterSurveillance, dansLAppli, demarrerSurveillance, surveillanceEnregistree } from "@/lib/appli.ts";
@@ -261,13 +261,31 @@ const COUCHES_DECOR_3D = ["batiments-3d", "ombrage-relief"];
 /** Relief un peu accentué (×1,5) : les montagnes se voient mieux. */
 const ACCENT_RELIEF = 1.5;
 
-/**
- * Une largeur en mètres sur le terrain, convertie en pixels selon le zoom (pour des rails à leur
- * vraie taille). Calculée pour une latitude moyenne de 46° : juste à quelques % près en Europe.
- */
-function enMetres(metres: number, minPx = 0) {
-  const px = (z: number) => Math.max(minPx, (metres * 2 ** z) / (78_271.5 * Math.cos((46 * Math.PI) / 180)));
-  return ["interpolate", ["exponential", 2], ["zoom"], 15, px(15), 24, px(24)] as unknown as number;
+/** Latitude pour laquelle les largeurs des rails sont calculées (le mètre en pixels en dépend). */
+let latitudeRails = 46;
+
+/** Largeurs des rails (ballast, traverses, rails, écartement) à leur vraie taille, pour cette latitude. */
+function largeursRails(latitude: number) {
+  return {
+    ballast: enMetres(RAILS.ballastM, latitude),
+    traverses: enMetres(RAILS.traverseM, latitude),
+    rail: enMetres(RAILS.railM, latitude, 0.6),
+    gauche: enMetres(-DEMI_VOIE_M, latitude),
+    droite: enMetres(DEMI_VOIE_M, latitude),
+  };
+}
+
+/** Recalcule les largeurs des rails quand le train a changé de latitude (plus d'un quart de degré). */
+function reglerRails(carte: CarteMapLibre, latitude: number) {
+  if (!carte.getLayer("rails-ballast") || Math.abs(latitude - latitudeRails) < 0.25) return;
+  latitudeRails = latitude;
+  const l = largeursRails(latitude);
+  carte.setPaintProperty("rails-ballast", "line-width", l.ballast);
+  carte.setPaintProperty("rails-traverses", "line-width", l.traverses);
+  for (const [id, decalage] of [["rails-gauche", l.gauche], ["rails-droite", l.droite]] as const) {
+    carte.setPaintProperty(id, "line-width", l.rail);
+    carte.setPaintProperty(id, "line-offset", decalage);
+  }
 }
 
 /** Couches des rails (traverses seulement en mode détaillé, pas en économie de batterie). */
@@ -345,10 +363,11 @@ function ajouterDecor3D(carte: CarteMapLibre) {
     const filtre = ["all", ["in", ["get", "class"], ["literal", ["rail", "transit"]]], ["!=", ["get", "brunnel"], "tunnel"]] as FilterSpecification;
     const commun = { type: "line" as const, source: tuilesCarte, "source-layer": "transportation", minzoom: 15, filter: filtre };
     const rond = { visibility: "none" as const, "line-cap": "butt" as const, "line-join": "round" as const };
-    carte.addLayer({ ...commun, id: "rails-ballast", layout: rond, paint: { "line-color": "#8d8478", "line-width": enMetres(3.4) } }, premierTexte);
-    carte.addLayer({ ...commun, id: "rails-traverses", layout: rond, paint: { "line-color": "#5a4636", "line-width": enMetres(2.6), "line-dasharray": [0.1, 0.24] } }, premierTexte);
-    for (const [id, cote] of [["rails-gauche", -0.72], ["rails-droite", 0.72]] as const) {
-      carte.addLayer({ ...commun, id, layout: rond, paint: { "line-color": "#d9dde2", "line-width": enMetres(0.09, 0.6), "line-offset": enMetres(cote) } }, premierTexte);
+    const l = largeursRails(latitudeRails);
+    carte.addLayer({ ...commun, id: "rails-ballast", layout: rond, paint: { "line-color": "#8d8478", "line-width": l.ballast } }, premierTexte);
+    carte.addLayer({ ...commun, id: "rails-traverses", layout: rond, paint: { "line-color": "#5a4636", "line-width": l.traverses, "line-dasharray": [...RAILS.traversesTirets] } }, premierTexte);
+    for (const [id, decalage] of [["rails-gauche", l.gauche], ["rails-droite", l.droite]] as const) {
+      carte.addLayer({ ...commun, id, layout: rond, paint: { "line-color": "#d9dde2", "line-width": l.rail, "line-offset": decalage } }, premierTexte);
     }
   }
   // Arbres un par un (calculés autour de la caméra, voir l'étape « Arbres » plus bas).
@@ -867,6 +886,7 @@ export default function Carte() {
       if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", "visible");
       appliquerDetail3D(carte);
       montrerRails(carte, trainCabine);
+      if (trainCabine) reglerRails(carte, lat);
       // Train : la position (estimée d'après les horaires) est accrochée à la voie la plus proche,
       // dans son sens de marche ; la caméra est posée au-dessus du relief, à hauteur de cabine.
       let ici = { longitude: lon, latitude: lat, cap };

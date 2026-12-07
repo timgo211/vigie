@@ -166,6 +166,29 @@ try {
       const ciel = part(0.35, 0.08, 0.3, 0.22, (r, v, b) => b > 180 && b > r + 40 && b > v + 10);
       // Ballast et traverses (gris-brun : rouge ≥ vert ≥ bleu), pas l'herbe, ni le blanc du brouillard.
       const voie = part(0.42, 0.54, 0.16, 0.06, (r, v, b) => r >= v && v >= b && r - b >= 12 && r > 50 && r < 200);
+      // Écartement des rails : sur une ligne de l'écran, tous les points sont à la même distance.
+      // On mesure la distance entre les deux rails et la largeur du ballast autour d'eux : en
+      // vrai, 1,507 m (1,435 m + un rail) pour 4,6 m de ballast, soit environ 0,33, bien centré.
+      const estRail = (r, v, b) => r > 180 && Math.abs(r - b) < 30 && Math.abs(r - v) < 20 && !(b > r + 40);
+      const estBallast = (r, v, b) => r >= v && v >= b && r - b >= 12 && r > 50 && r < 200;
+      const rapports = [];
+      for (let y = Math.round(img.height * 0.4); y < img.height * 0.6; y += 3) {
+        const ligne = g.getImageData(0, y, img.width, 1).data;
+        const sorte = (x) => (estRail(ligne[x * 4], ligne[x * 4 + 1], ligne[x * 4 + 2]) ? "R" : estBallast(ligne[x * 4], ligne[x * 4 + 1], ligne[x * 4 + 2]) ? "L" : ".");
+        const milieu = Math.round(img.width / 2);
+        let a = milieu, b = milieu;
+        if (sorte(milieu) === ".") continue;
+        while (a > 0 && sorte(a - 1) !== ".") a--;
+        while (b < img.width - 1 && sorte(b + 1) !== ".") b++;
+        if (a <= 2 || b >= img.width - 3 || b - a < 20) continue; // ballast pas entièrement visible
+        const rails = [];
+        for (let x = a; x <= b; x++) if (sorte(x) === "R" && (x === a || sorte(x - 1) !== "R")) { let f = x; while (f < b && sorte(f + 1) === "R") f++; rails.push((x + f) / 2); }
+        if (rails.length < 2) continue;
+        const [gauche, droite] = [rails[0], rails.at(-1)];
+        rapports.push({ rapport: (droite - gauche) / (b - a), decentrage: Math.abs((gauche + droite) / 2 - (a + b) / 2) / (b - a) });
+      }
+      rapports.sort((p, q) => p.rapport - q.rapport);
+      const ecartement = rapports.length ? rapports[Math.floor(rapports.length / 2)] : null;
       // Petite image de l'écran en lettres (C = ciel, V = vert, M = mur gris, B = blanc, . = autre), pour le journal.
       const lignes = [];
       for (let y = 0; y < 16; y++) {
@@ -176,7 +199,7 @@ try {
         }
         lignes.push(l);
       }
-      return { ciel, voie, grille: lignes.join("\n") };
+      return { ciel, voie, ecartement, grille: lignes.join("\n") };
     }, image.toString("base64")).then((m) => { if (process.env.GRILLE) console.log(m.grille + "\n"); return m; });
   };
   const debut = Date.now();
@@ -194,9 +217,12 @@ try {
   console.log("Suivi :", suivi.join(" ; "));
   console.log(`Ciel visible devant le train : ${Math.round(m.ciel * 100)} %, voie sous le train : ${Math.round(m.voie * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
   console.log(`Tuiles de relief servies : ${demandesRelief}`);
+  const e = m.ecartement;
+  console.log(e ? `Écartement des rails / largeur du ballast : ${e.rapport.toFixed(2)} (vrai : 0,33), décentrage ${e.decentrage.toFixed(2)}` : "Écartement des rails : non mesuré");
   if (m.ciel < 0.6) rate = "la vue devant le train est bouchée (ou la caméra est sous le relief)";
   else if (m.voie < 0.4) rate = "les rails ne sont pas dessinés sous le train";
   else if (!demandesRelief) rate = "le relief n'a pas été chargé";
+  else if (!e || e.rapport < 0.26 || e.rapport > 0.4 || e.decentrage > 0.1) rate = "les rails ne sont pas à l'écartement réel (ou pas centrés sur la voie)";
 } catch (e) {
   rate = e.message.split("\n")[0];
   if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE }).catch(() => {});
