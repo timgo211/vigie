@@ -26,6 +26,7 @@ export const SOURCES: Record<string, string> = {
   lancements: "Lancements (The Space Devs)",
   "meteo-espace": "Météo de l'espace (NOAA)",
   metar: "Météo des aéroports (METAR)",
+  liveatc: "Radio des tours (LiveATC)",
   escales: "Escales (Global Fishing Watch)",
   webcams: "Webcams (Windy)",
 };
