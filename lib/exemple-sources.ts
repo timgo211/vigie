@@ -57,3 +57,13 @@ export function digitrafficExemple(t = Date.now()) {
     ],
   };
 }
+
+/** Démo de la radio des tours : quelques aéroports « couverts par LiveATC ». */
+export function stationsAtcExemple(): import("./liveatc.ts").StationAtc[] {
+  return [
+    { icao: "EHAM", nom: "Amsterdam Schiphol", latitude: 52.31, longitude: 4.76, pays: "NL" },
+    { icao: "LSGG", nom: "Genève", latitude: 46.24, longitude: 6.11, pays: "CH" },
+    { icao: "LSZH", nom: "Zurich", latitude: 47.46, longitude: 8.55, pays: "CH" },
+    { icao: "KJFK", nom: "New York JFK", latitude: 40.64, longitude: -73.78, pays: "US" },
+  ];
+}
