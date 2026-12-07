@@ -16,7 +16,7 @@ import { couperTrace, trainsMaintenant, type DetailsTrain, type SegmentTrain, ty
 import { ajouterHistorique } from "@/lib/historique.ts";
 import { idTrain, messagesAlerte, nouveauxArrivants, type MessageAlerte, type Proximite } from "@/lib/alertes.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
-import { CLE_ECONOMIE, intervalleCarte, pageVisible, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
+import { CLE_ECONOMIE, intervalleCarte, pageVisible, rechargerBateaux, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
 import { couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir } from "@/lib/cabine.ts";
 import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, enMetres, RAILS, VOIE } from "@/lib/voie.ts";
@@ -607,6 +607,7 @@ export default function Carte() {
   const [ports, setPorts] = useState<Port[]>([]);
   const lieuxDemandesRef = useRef(false);
   const chargementTrainsRef = useRef<{ cle: string; date: number } | null>(null);
+  const chargementBateauxRef = useRef<{ cle: string; date: number } | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const selectionRef = useRef<Selection>(null);
   // Alertes avancées : zone dessinée (au lieu du cercle) et filtres propres aux alertes.
@@ -1502,11 +1503,13 @@ export default function Carte() {
           .catch((e) => setErreurs((x) => ({ ...x, avions: e.message }))),
       );
     }
-    if (actifs.bateaux) {
+    const zoneBateaux = zoneVisible(carte);
+    if (actifs.bateaux && rechargerBateaux(chargementBateauxRef.current, zoneBateaux, Date.now(), economieRef.current, selectionRef.current?.genre === "bateau")) {
+      chargementBateauxRef.current = { cle: zoneBateaux, date: Date.now() };
       taches.push(
-        chargerJSON(`/api/vessels?${zoneVisible(carte)}`)
+        chargerJSON(`/api/vessels?${zoneBateaux}`)
           .then((d) => { setBateaux(d.bateaux); setErreurs((x) => ({ ...x, bateaux: undefined })); })
-          .catch((e) => setErreurs((x) => ({ ...x, bateaux: e.message }))),
+          .catch((e) => { chargementBateauxRef.current = null; setErreurs((x) => ({ ...x, bateaux: e.message })); }),
       );
     }
     // Les gares : seulement à partir d'un certain zoom, et seulement si la zone a changé.

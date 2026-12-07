@@ -68,9 +68,10 @@ export function convertirOpenWaters(
     bateaux.push({
       mmsi: p.mmsi,
       nom: p.name?.trim() || null,
-      latitude,
-      longitude,
-      vitesse: p.sog ?? null,
+      // Arrondi au mètre (5 décimales) : la réponse est plus légère, la carte identique.
+      latitude: Math.round(latitude * 1e5) / 1e5,
+      longitude: Math.round(longitude * 1e5) / 1e5,
+      vitesse: typeof p.sog === "number" ? Math.round(p.sog * 10) / 10 : null,
       cap: capBateau(p.heading, p.cog, p.sog),
       destination: p.destination?.trim() || null,
       type: typeDeNavire(p.type),

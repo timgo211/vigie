@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types lib/*.test.ts",
-    "test:cockpit": "node tests/cockpit-train.mjs"
+    "test:cockpit": "node tests/cockpit-train.mjs",
+    "test:parcours": "node tests/parcours-mobile.mjs"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.3.2",

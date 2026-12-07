@@ -1,0 +1,28 @@
+# Bilan de santé du site en ligne (Render) : vitesse, réveil du serveur, sources.
+# Lancé chaque jour, à la main (Actions → « Santé du site » → Run workflow),
+# et quand le script de mesure change. Les résultats sont dans le résumé du lancement.
+name: Santé du site
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * *" # chaque jour vers 7 h (heure de Paris)
+  pull_request:
+    paths:
+      - "scripts/sante-production.mjs"
+      - ".github/workflows/sante.yml"
+
+jobs:
+  sante:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Mesurer le site en ligne
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node scripts/sante-production.mjs | tee sante.json

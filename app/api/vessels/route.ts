@@ -20,6 +20,8 @@ const API = process.env.AIS_API_URL ?? "https://ais.openwaters.io";
 const MODE_DEMO = process.env.AIS_DEMO === "1";
 const DUREE_CACHE_MS = 5_000;
 const DELAI_MAX_MS = 8_000;
+/** En cas de panne, une réponse de moins d'une minute est resservie. */
+const SECOURS_MAX_MS = 60_000;
 
 // Petit cache en mémoire : adresse Open Waters → réponse et date.
 const cache = new Map<string, { date: number; donnees: unknown }>();
@@ -28,12 +30,18 @@ async function appelerOpenWaters(chemin: string) {
   const enCache = cache.get(chemin);
   if (enCache && Date.now() - enCache.date < DUREE_CACHE_MS) return enCache.donnees as { features?: [] };
 
-  const reponse = await fetch(`${API}${chemin}`, { signal: AbortSignal.timeout(DELAI_MAX_MS), cache: "no-store" });
-  if (!reponse.ok) throw new Error(`Open Waters a répondu ${reponse.status}`);
-  const donnees = await reponse.json();
-  cache.set(chemin, { date: Date.now(), donnees });
-  if (cache.size > 500) cache.clear();
-  return donnees;
+  try {
+    const reponse = await fetch(`${API}${chemin}`, { signal: AbortSignal.timeout(DELAI_MAX_MS), cache: "no-store" });
+    if (!reponse.ok) throw new Error(`Open Waters a répondu ${reponse.status}`);
+    const donnees = await reponse.json();
+    if (cache.size > 500) cache.clear();
+    cache.set(chemin, { date: Date.now(), donnees });
+    return donnees;
+  } catch (e) {
+    // Panne passagère : les bateaux vus il y a moins d'une minute valent mieux qu'une carte vide.
+    if (enCache && Date.now() - enCache.date < SECOURS_MAX_MS) return enCache.donnees as { features?: [] };
+    throw e;
+  }
 }
 
 function erreur(message: string, statut: number) {

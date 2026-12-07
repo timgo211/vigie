@@ -88,3 +88,34 @@ test("voyant de panne : panne puis réussite", () => {
   assert.equal(enPanne({ ok: 2000, panne: { date: 1000, detail: "" } }), false);
   assert.equal(tableauSources().find((s) => s.id === "webcams")?.etat, "inconnu");
 });
+
+test("serveur : deux demandes identiques en même temps → un seul appel", async () => {
+  const { avionsAutourDe } = await import("./sources-avions.ts");
+  const journal: string[] = [];
+  simuler(() => ({ status: 200, json: AC }), journal);
+  try {
+    const [a, b] = await Promise.all([avionsAutourDe(10, 10, 50), avionsAutourDe(10, 10, 50)]);
+    assert.equal(a.ac?.length, 1);
+    assert.equal(b.ac?.length, 1);
+    assert.equal(journal.filter((u) => u.includes("/lat/10.0/lon/10.0/")).length, 1);
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("serveur : toutes les sources en panne → la dernière bonne réponse est resservie (vieille)", async (t) => {
+  const { avionsAutourDe } = await import("./sources-avions.ts");
+  const journal: string[] = [];
+  simuler(() => ({ status: 200, json: AC }), journal);
+  const debut = Date.now();
+  try {
+    assert.equal((await avionsAutourDe(20, 20, 50)).ac?.length, 1);
+    // 20 s plus tard (cache de 8 s expiré), plus personne ne répond.
+    t.mock.timers.enable({ apis: ["Date"], now: debut + 20_000 });
+    simuler(() => ({ status: 503 }), journal);
+    const r = await avionsAutourDe(20, 20, 50);
+    assert.equal(r.vieille, true);
+    assert.equal(r.ac?.[0].hex, "39856a");
+    // 2 minutes plus tard : trop vieux, on signale la panne.
+    t.mock.timers.setTime(debut + 120_000);
+    await assert.rejects(avionsAutourDe(20, 20, 50));
+  } finally { globalThis.fetch = vrai; t.mock.timers.reset(); }
+});
