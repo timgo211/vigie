@@ -12,17 +12,10 @@ async function essai(nom, latMin, lonMin, latMax, lonMax, zoom, fen) {
     lignes.push(`${nom} z${zoom} ${fen}s : ${r.status} ${Date.now() - t} ms ${Math.round(b.length / 1024)} Ko ${n}`);
   } catch (e) { lignes.push(`${nom} z${zoom} ${fen}s : ${e.message} ${Date.now() - t} ms`); }
 }
-await essai("Paris entier", 48.6, 1.9, 49.1, 2.8, 10, 180);
-await essai("Paris entier", 48.6, 1.9, 49.1, 2.8, 10, 120);
-await essai("Paris entier", 48.6, 1.9, 49.1, 2.8, 10, 60);
-await essai("Paris entier", 48.6, 1.9, 49.1, 2.8, 6, 180);
-await essai("Paris entier", 48.6, 1.9, 49.1, 2.8, 14, 180);
-await essai("quart NE", 48.85, 2.35, 49.1, 2.8, 10, 180);
-await essai("quart NE", 48.85, 2.35, 49.1, 2.8, 10, 90);
-await essai("quart SO", 48.6, 1.9, 48.85, 2.35, 10, 90);
-await essai("centre 0.1°", 48.8, 2.3, 48.9, 2.4, 10, 180);
-await essai("centre 0.1°", 48.8, 2.3, 48.9, 2.4, 10, 90);
-await essai("centre 0.1°", 48.8, 2.3, 48.9, 2.4, 13, 90);
-await essai("Lyon", 45.6, 4.6, 45.9, 5.1, 10, 180);
+for (const z of [7, 8, 9]) await essai("Paris entier", 48.6, 1.9, 49.1, 2.8, z, 180);
+await essai("France", 42, -5, 51, 8, 8, 180);
+const t0 = Date.now();
+await Promise.all([[48.6, 1.9, 48.85, 2.35], [48.6, 2.35, 48.85, 2.8], [48.85, 1.9, 49.1, 2.35], [48.85, 2.35, 49.1, 2.8]].map(([a, b, c, d], i) => essai("quart parallèle " + i, a, b, c, d, 10, 180)));
+lignes.push("4 quarts en parallèle : " + (Date.now() - t0) + " ms");
 console.log(`::notice title=Essai::${lignes.join(" | ")}`);
 console.log(lignes.join("\n"));
