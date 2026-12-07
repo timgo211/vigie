@@ -67,3 +67,21 @@ test("capVers donne le nord et l'est", () => {
   assert.ok(Math.abs(capVers({ latitude: 0, longitude: 0 }, { latitude: 10, longitude: 0 }) - 0) < 0.01);
   assert.ok(Math.abs(capVers({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 10 }) - 90) < 0.01);
 });
+
+test("routeCoherente utilise les positions vues : EZY63TU annoncé LGW → RMU mais part de Genève vers le nord-ouest", () => {
+  const lgw = { latitude: 51.148, longitude: -0.19 };
+  const rmu = { latitude: 37.803, longitude: -1.125 };
+  // Vu depuis Genève, monté vers le nord-ouest (vers Londres), sans cap connu.
+  const trace: [number, number][] = [[6.11, 46.24], [5.95, 46.33], [5.8, 46.42], [5.65, 46.5]];
+  const avion = { latitude: 46.55, longitude: 5.55, cap: null };
+  assert.equal(routeCoherente(avion, lgw, rmu), true, "sans les positions, rien ne permettait de le voir");
+  assert.equal(routeCoherente(avion, lgw, rmu, trace), false);
+  // Avec le cap réel (~305°), c'est refusé aussi.
+  assert.equal(routeCoherente({ ...avion, cap: 305 }, lgw, rmu), false);
+  // Un vrai Londres → Murcie au-dessus de la France, qui descend vers le sud : accepté.
+  const vrai = { latitude: 46.0, longitude: 0.4, cap: 190 };
+  const traceVraie: [number, number][] = [[0.6, 47.2], [0.55, 46.9], [0.5, 46.6], [0.45, 46.3]];
+  assert.equal(routeCoherente(vrai, lgw, rmu, traceVraie), true);
+  // Trop peu de déplacement (moins de 15 km) : on ne juge pas sur la trace.
+  assert.equal(routeCoherente(avion, lgw, rmu, [[5.6, 46.52]]), true);
+});

@@ -165,18 +165,35 @@ export function routeCoherente(
   avion: Point & { cap: number | null },
   depart: Point | null | undefined,
   arrivee: Point | null | undefined,
+  /** Positions vues dans l'appli ([longitude, latitude], de la plus ancienne à la plus récente). */
+  trace?: [number, number][],
 ): boolean {
   if (!arrivee) return true;
   const resteKm = distanceKm(avion, arrivee);
   // Près de l'arrivée, l'avion tourne pour s'aligner : on ne juge pas.
   if (resteKm > 80 && avion.cap !== null) {
     const ecart = Math.abs(((capVers(avion, arrivee) - avion.cap + 540) % 360) - 180);
-    if (ecart > 100) return false;
+    if (ecart > 90) return false;
   }
   if (depart) {
     const total = distanceKm(depart, arrivee);
     // Détour : départ → avion → arrivée bien plus long que départ → arrivée.
     if (distanceKm(depart, avion) + resteKm > total * 1.35 + 150) return false;
   }
+  // Ce que l'avion a vraiment fait ces 10 dernières minutes (si on l'a vu bouger d'au moins 15 km).
+  const recent = trace && trace.length > 0 ? trace.slice(-POINTS_10_MIN) : [];
+  if (recent.length > 0) {
+    const premier = { longitude: recent[0][0], latitude: recent[0][1] };
+    const parcouru = distanceKm(premier, avion);
+    if (parcouru >= 15) {
+      // Il devrait se rapprocher de l'arrivée (au moins 30 % du chemin fait)…
+      if (resteKm > 80 && distanceKm(premier, arrivee) - resteKm < parcouru * 0.3) return false;
+      // … et ne pas revenir vers son aéroport de départ.
+      if (depart && distanceKm(depart, avion) > 80 && distanceKm(premier, depart) - distanceKm(avion, depart) > parcouru * 0.5) return false;
+    }
+  }
   return true;
 }
+
+/** Environ 10 minutes de positions (une toutes les 5 s). */
+const POINTS_10_MIN = 120;

@@ -13,6 +13,8 @@ type Props = {
   avion: Avion;
   /** Détails du vol (null tant qu'ils chargent ou s'ils sont introuvables). */
   vol: DetailsVol | null;
+  /** Positions vues dans l'appli ([longitude, latitude]), pour vérifier la route annoncée. */
+  trace?: [number, number][];
   /** Distance jusqu'à l'aéroport d'arrivée, si on le connaît. */
   distanceRestanteKm: number | null;
   surFermer: () => void;
@@ -61,13 +63,13 @@ function tendance(vitesseVerticale: number | null): string {
   return "→ en palier";
 }
 
-export default function FicheAvion({ avion, vol, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue, historique }: Props) {
+export default function FicheAvion({ avion, vol, trace, distanceRestanteKm, surFermer, favori, surFavori, replie, surReduire, surDeplier, vue, surVue, historique }: Props) {
   const p = avion.plus;
   const altitude = avion.altitude === "sol" ? "Au sol" : ou(avion.altitude, " ft");
   const infosBrutes = vol?.infos ?? null;
   // La base d'indicatifs se trompe parfois de route : si elle ne colle pas
   // avec la position et le cap de l'avion, on ne l'affiche pas.
-  const routeDouteuse = infosBrutes !== null && !routeCoherente(avion, infosBrutes.depart, infosBrutes.arrivee);
+  const routeDouteuse = infosBrutes !== null && !routeCoherente(avion, infosBrutes.depart, infosBrutes.arrivee, trace);
   const infos = infosBrutes && routeDouteuse ? { ...infosBrutes, depart: null, arrivee: null } : infosBrutes;
   const reste = !routeDouteuse && distanceRestanteKm !== null && avion.altitude !== "sol" ? minutesRestantes(distanceRestanteKm, avion.vitesse) : null;
   const arriveeVers = reste !== null
