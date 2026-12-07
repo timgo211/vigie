@@ -49,3 +49,30 @@ test("accrocherALaVoie : une voie qui croise celle du train est ignorée, même 
   const s = accrocherALaVoie({ longitude: 2, latitude: lat }, null, [croise, voie]);
   assert.ok(Math.abs((s!.longitude - 2) * mLon - 5) < 0.01, "la voie nord-sud, à 5 m");
 });
+
+test("accrocherALaVoie : voie loin de la position estimée (jusqu'à 150 m)", () => {
+  // Voie est-ouest à 120 m au nord.
+  const loin: [number, number][] = [[1.99, lat + 120 / M], [2.01, lat + 120 / M]];
+  const r = accrocherALaVoie({ longitude: 2, latitude: lat }, 95, [loin]);
+  assert.ok(r && Math.abs((r.latitude - lat) * M - 120) < 0.01, "120 m au nord");
+});
+
+test("accrocherALaVoie : une voie parallèle un peu plus loin plutôt qu'une voie en biais", () => {
+  // Voie en biais (30° avec le cap) à 20 m au sud, voie parallèle à 50 m au nord.
+  const a = (30 * Math.PI) / 180;
+  const enBiais: [number, number][] = [[2 - (500 * Math.cos(a)) / mLon, lat - 20 / M - (500 * Math.sin(a)) / M], [2 + (500 * Math.cos(a)) / mLon, lat - 20 / M + (500 * Math.sin(a)) / M]];
+  const parallele: [number, number][] = [[1.99, lat + 50 / M], [2.01, lat + 50 / M]];
+  const r = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [enBiais, parallele]);
+  assert.ok(r && Math.abs((r.latitude - lat) * M - 50) < 0.01, `la parallèle (${(r!.latitude - lat) * M} m)`);
+});
+
+test("accrocherALaVoie : reste sur la voie suivie au tour d'avant", () => {
+  // Deux voies parallèles à 46 et 50 m au nord ; au tour d'avant, le train était sur celle à 50 m.
+  const v46: [number, number][] = [[1.99, lat + 46 / M], [2.01, lat + 46 / M]];
+  const v50: [number, number][] = [[1.99, lat + 50 / M], [2.01, lat + 50 / M]];
+  const precedent = { longitude: 2 - 300 / mLon, latitude: lat + 50 / M, cap: 90 };
+  const r = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50], VOIE.rayonAccrocheM, precedent);
+  assert.ok(r && Math.abs((r.latitude - lat) * M - 50) < 0.01, "toujours celle à 50 m");
+  const sans = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50]);
+  assert.ok(sans && Math.abs((sans.latitude - lat) * M - 46) < 0.01, "sans tour d'avant : la plus proche");
+});

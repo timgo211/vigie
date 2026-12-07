@@ -1,5 +1,5 @@
 // Cockpit d'un train : la position donnée par les horaires (Transitous) est estimée, elle
-// tombe souvent à quelques dizaines de mètres des rails. On « accroche » donc la caméra à la
+// tombe souvent à quelques dizaines (parfois plus de cent) de mètres des rails. On « accroche » donc la caméra à la
 // voie ferrée la plus proche (lue dans les tuiles de la carte), dans son sens de marche, et
 // on la pose à hauteur de cabine au-dessus du relief. Ce fichier ne contient que les calculs.
 
@@ -7,8 +7,19 @@ const M_PAR_DEGRE = 111_320;
 
 /** Réglages (mètres). */
 export const VOIE = {
-  /** On n'accroche pas à une voie plus loin que ça (ce n'est sans doute pas la bonne). */
-  rayonAccrocheM: 45,
+  /**
+   * On cherche la voie jusqu'à cette distance : la position estimée d'après les horaires
+   * peut tomber à plus de 100 m des rails (tracé simplifié entre deux gares).
+   */
+  rayonAccrocheM: 150,
+  /** Une voie qui fait un plus grand angle (degrés) avec le cap du train la croise : ce n'est pas la sienne. */
+  ecartMaxDeg: 50,
+  /** Pénalité par degré d'écart avec le cap : une voie parallèle un peu plus loin vaut mieux qu'une voie en biais. */
+  penaliteParDegreM: 1.5,
+  /** Avantage donné à la voie suivie au tour d'avant (pas de saut d'une voie à sa voisine). */
+  bonusMemeVoieM: 25,
+  /** À moins de cette distance du prolongement de la voie d'avant, c'est la même voie. */
+  memeVoieM: 2.5,
   /** Hauteur des yeux du conducteur au-dessus des rails. */
   hauteurYeuxM: 4.5,
   /** Points du relief regardés devant la cabine (pour ne pas s'enfoncer dans une pente). */
@@ -27,10 +38,17 @@ export function ecartCap(a: number, b: number): number {
   return Math.abs(((a - b + 540) % 360) - 180);
 }
 
+/** Angle entre deux directions de voie, sans tenir compte du sens (0 à 90°). */
+function biais(a: number, b: number): number {
+  const e = ecartCap(a, b);
+  return Math.min(e, 180 - e);
+}
+
 /**
- * Le point de voie le plus proche de la position (à moins de `rayonAccrocheM`), avec la
- * direction de la voie à cet endroit, dans le sens le plus proche du cap du train.
- * Les voies qui croisent celle du train (cap connu) sont ignorées.
+ * La voie du train : le point de voie le mieux placé autour de la position (à moins de
+ * `rayonM`), avec la direction de la voie à cet endroit, dans le sens de marche du train.
+ * « Mieux placé » : le plus proche, en préférant les voies parallèles au cap (celles qui
+ * croisent sont ignorées) et la voie suivie au tour d'avant (`precedent`).
  * null s'il n'y a pas de voie assez proche.
  */
 export function accrocherALaVoie(
@@ -38,10 +56,12 @@ export function accrocherALaVoie(
   cap: number | null,
   lignes: [number, number][][],
   rayonM = VOIE.rayonAccrocheM,
+  precedent: PointCap | null = null,
 ): PointCap | null {
   const mLon = M_PAR_DEGRE * Math.cos((position.latitude * Math.PI) / 180);
   const enM = (p: [number, number]): [number, number] => [(p[0] - position.longitude) * mLon, (p[1] - position.latitude) * M_PAR_DEGRE];
-  let meilleur: { d: number; x: number; y: number; dir: number } | null = null;
+  const avant = precedent ? enM([precedent.longitude, precedent.latitude]) : null;
+  let meilleur: { score: number; x: number; y: number; dir: number } | null = null;
   for (const ligne of lignes) {
     for (let k = 1; k < ligne.length; k++) {
       const [ax, ay] = enM(ligne[k - 1]);
@@ -53,9 +73,14 @@ export function accrocherALaVoie(
       const x = ax + t * (bx - ax), y = ay + t * (by - ay);
       const d = Math.hypot(x, y);
       const dir = direction(ax, ay, bx, by);
-      // Une voie qui croise celle du train (plus de 35° d'écart avec son cap) n'est pas la sienne.
-      if (cap !== null && ecartCap(dir, cap) > 35 && ecartCap(dir, cap) < 145) continue;
-      if (d <= rayonM && (!meilleur || d < meilleur.d)) meilleur = { d, x, y, dir };
+      const angle = cap === null ? 0 : biais(dir, cap);
+      if (d > rayonM || angle > VOIE.ecartMaxDeg) continue;
+      let score = d + angle * VOIE.penaliteParDegreM;
+      // Le point d'avant est-il sur le prolongement de ce bout de voie ? Alors c'est la même voie.
+      if (avant && Math.abs((avant[0] - ax) * (by - ay) - (avant[1] - ay) * (bx - ax)) / Math.sqrt(l2) < VOIE.memeVoieM) {
+        score -= VOIE.bonusMemeVoieM;
+      }
+      if (!meilleur || score < meilleur.score) meilleur = { score, x, y, dir };
     }
   }
   if (!meilleur) return null;
