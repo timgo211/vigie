@@ -45,7 +45,7 @@ test("Transitous : un quart encore trop chargé → redemandé sur un créneau p
     const s = await segmentsDansZone({ latMin: 45.6, latMax: 46.1, lonMin: 4.6, lonMax: 5.2 }, 10);
     assert.equal(s.length, 4);
     assert.equal(journal.filter((u) => creneau(u) === 90_000).length, 4);
-    assert.ok(journal.every((u) => u.searchParams.get("zoom") === "10"));
+    assert.ok(journal.every((u) => u.searchParams.get("zoom") === "8"), "zoom 10 → Transitous au zoom 8 (trains sans les bus)");
   } finally { globalThis.fetch = vrai; }
 });
 
@@ -64,4 +64,16 @@ test("Transitous : panne → les tronçons gardés servent encore ; deux demande
     t.mock.timers.setTime(debut + 5 * 60_000); // trop vieux : la panne remonte
     await assert.rejects(segmentsDansZone(zone, 9));
   } finally { globalThis.fetch = vrai; t.mock.timers.reset(); }
+});
+
+test("Transitous : sans bus affichés (zoom < 11), demandé au zoom 8 ; avec les bus, au vrai zoom", async () => {
+  const journal: URL[] = [];
+  simuler(() => ({ status: 200, json: [troncon("TER-1")] }), journal);
+  try {
+    await segmentsDansZone({ latMin: 44.1, latMax: 44.3, lonMin: 1.1, lonMax: 1.3 }, 10);
+    await segmentsDansZone({ latMin: 44.1, latMax: 44.3, lonMin: 1.1, lonMax: 1.3 }, 9); // même demande : en cache
+    await segmentsDansZone({ latMin: 44.1, latMax: 44.2, lonMin: 1.1, lonMax: 1.2 }, 12);
+    await segmentsDansZone({ latMin: 44.1, latMax: 44.3, lonMin: 1.1, lonMax: 1.3 }, 6);
+    assert.deepEqual(journal.map((u) => u.searchParams.get("zoom")), ["8", "12", "6"]);
+  } finally { globalThis.fetch = vrai; }
 });
