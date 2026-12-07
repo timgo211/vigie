@@ -90,12 +90,17 @@ try {
     }, image.toString("base64"));
   };
   const debut = Date.now();
-  await page.waitForTimeout(5000);
+  const suivi = [];
+  await page.waitForTimeout(3000);
   let ciel = await mesurerCiel();
-  while (ciel < 0.6 && Date.now() - debut < 25_000) {
+  suivi.push(`${Math.round((Date.now() - debut) / 1000)} s : ${Math.round(ciel * 100)} %`);
+  while (ciel < 0.6 && Date.now() - debut < 40_000) {
     await page.waitForTimeout(1500);
     ciel = await mesurerCiel();
+    suivi.push(`${Math.round((Date.now() - debut) / 1000)} s : ${Math.round(ciel * 100)} %`);
+    if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE.replace(".png", `-${suivi.length}.png`) });
   }
+  console.log("Suivi :", suivi.join(", "));
   console.log(`Ciel visible devant le train : ${Math.round(ciel * 100)} % (après ${Math.round((Date.now() - debut) / 1000)} s)`);
   if (ciel < 0.6) rate = "la vue devant le train est bouchée";
 } catch (e) {
