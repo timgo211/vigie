@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DERNIERS_MAX, listeBateauxRemarquables, listeRares, noterPassages, statsVides, type Stats } from "./stats.ts";
+import { DERNIERS_MAX, listeBateauxRemarquables, listeRares, listeTrainsRares, noterPassages, statsVides, trainRare, type Stats } from "./stats.ts";
+import { nomPavillon, pavillonDuMmsi } from "./pavillons.ts";
 import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
 import type { Avion } from "./avions.ts";
@@ -111,4 +112,44 @@ test("noterPassages : stats enregistrées avant les onglets par véhicule", () =
   assert.equal(s.urbains, 1);
   assert.equal(s.trains, 1);
   assert.equal(listeBateauxRemarquables(anciennes).length, 0);
+});
+
+test("pavillon d'après le MMSI", () => {
+  assert.equal(pavillonDuMmsi(227000001), "FR");
+  assert.equal(pavillonDuMmsi(353123456), "PA");
+  assert.equal(pavillonDuMmsi(636012345), "LR");
+  assert.equal(pavillonDuMmsi(970123456), null, "balise de détresse");
+  assert.equal(pavillonDuMmsi(12345), null);
+  assert.match(nomPavillon("FR"), /France/);
+});
+
+test("trainRare : trains de nuit, internationaux, téléphériques et bus de nuit", () => {
+  assert.equal(trainRare({ nom: "EST 9015", genre: "Grande vitesse" })?.raison, "Eurostar");
+  assert.equal(trainRare({ nom: "NJ 469", genre: "Train de nuit" })?.raison, "Train de nuit");
+  assert.equal(trainRare({ nom: "ICE 9553", genre: "Grande vitesse" })?.raison, "ICE");
+  assert.equal(trainRare({ nom: "TGV INOUI 6201", genre: "Grande vitesse" }), null);
+  assert.equal(trainRare({ nom: "TER 860001", genre: "Régional" }), null);
+  assert.equal(trainRare({ nom: "Téléphérique", genre: "Téléphérique", urbain: true })?.emoji, "🚡");
+  assert.equal(trainRare({ nom: "N140", genre: "Bus", urbain: true })?.raison, "Bus de nuit");
+  assert.equal(trainRare({ nom: "Bus 38", genre: "Bus", urbain: true }), null);
+});
+
+test("noterPassages : mêmes catégories que les avions (pavillons, services, rares, derniers bus)", () => {
+  let s = statsVides(0);
+  s = noterPassages(s, ici, [], [bateau(227000001), bateau(353000001)], [
+    train("t1", { nom: "TGV INOUI 6201" }),
+    train("t2", { nom: "EST 9015", genre: "Grande vitesse" }),
+    train("u1", { urbain: true, genre: "Bus", nom: "N140", vitesseKmh: 20 }),
+    train("u2", { urbain: true, genre: "Téléphérique", nom: "Téléphérique", vitesseKmh: 15, latitude: 48.8501 }),
+  ], 1_000);
+  assert.deepEqual(s.bateauxPavillons, { FR: 1, PA: 1 });
+  assert.deepEqual(s.trainsServices, { inoui: 1, eurostar: 1 });
+  assert.deepEqual(listeTrainsRares(s.trainsRares).map((t) => t.nom), ["EST 9015"]);
+  assert.deepEqual(listeTrainsRares(s.urbainsRares).map((t) => t.raison).sort(), ["Bus de nuit", "Téléphérique"]);
+  assert.equal(s.urbainsDerniers!.length, 2);
+  assert.equal(s.recordsUrbains!.plusRapide!.nom, "N140");
+  assert.equal(s.recordsUrbains!.plusProche!.nom, "Téléphérique");
+  // Le même Eurostar le lendemain : 2e passage.
+  s = noterPassages(s, ici, [], [], [train("t3", { nom: "EST 9015" })], 1_000 + 24 * 3_600_000);
+  assert.equal(s.trainsRares!["EST 9015"].passages, 2);
 });

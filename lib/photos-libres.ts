@@ -13,7 +13,9 @@
 //   d'après le nom du train. Les horaires ouverts ne donnent pas le numéro de rame.
 //
 // Ce fichier ne contient que les calculs (testable sans réseau).
-import { SUJETS_WIKI, cleSujet } from "./fiche-stats.ts";
+import { SUJETS_WIKI, TRAINS_CONNUS, cleSujet } from "./fiche-stats.ts";
+
+export { TRAINS_CONNUS };
 
 /** Une photo libre, prête à afficher. */
 export type PhotoLibre = {
@@ -113,39 +115,6 @@ export function convertirEntiteWikidata(reponse: unknown, id: string): { image: 
 
 // ——— Trains ———
 
-/**
- * Services et matériels connus : le nom du train (« TGV INOUI 6211 », « ICE 1557 »…)
- * donne l'article Wikipédia dont on prend la photo. Liste fermée : le serveur ne cherche rien d'autre.
- * L'ordre compte (le plus précis d'abord).
- */
-export const TRAINS_CONNUS: { cle: string; motif: RegExp; nom: string; fr: string; en: string }[] = [
-  { cle: "inoui", motif: /\binou[iï]\b/i, nom: "TGV inOui", fr: "TGV inOui", en: "TGV inOui" },
-  { cle: "ouigo-classique", motif: /\bouigo\s+(train\s+)?classique\b/i, nom: "Ouigo Train Classique", fr: "Ouigo Train Classique", en: "Ouigo Train Classique" },
-  { cle: "ouigo", motif: /\bouigo\b/i, nom: "Ouigo", fr: "Ouigo", en: "Ouigo" },
-  { cle: "lyria", motif: /\blyria\b/i, nom: "TGV Lyria", fr: "TGV Lyria", en: "TGV Lyria" },
-  { cle: "eurostar", motif: /\b(eurostar|thalys)\b|\bEST\s?\d/i, nom: "Eurostar", fr: "Eurostar", en: "Eurostar" },
-  { cle: "tgv", motif: /\bTGV\b/i, nom: "TGV", fr: "TGV", en: "TGV" },
-  { cle: "ice", motif: /\bICE\b/, nom: "ICE", fr: "Intercity-Express", en: "Intercity Express" },
-  { cle: "railjet", motif: /\b(railjet|RJX?)\b/i, nom: "Railjet", fr: "Railjet", en: "Railjet" },
-  { cle: "nightjet", motif: /\b(nightjet|NJ)\b/i, nom: "Nightjet", fr: "Nightjet", en: "Nightjet" },
-  { cle: "frecciarossa", motif: /\b(frecciarossa|FR\s?\d)/i, nom: "Frecciarossa", fr: "Frecciarossa", en: "Frecciarossa" },
-  { cle: "italo", motif: /\bitalo\b/i, nom: "Italo", fr: "Italo (train)", en: "Italo (train)" },
-  { cle: "iryo", motif: /\biryo\b/i, nom: "Iryo", fr: "Iryo", en: "Iryo" },
-  { cle: "avlo", motif: /\bavlo\b/i, nom: "Avlo", fr: "Avlo", en: "Avlo" },
-  { cle: "ave", motif: /\bAVE\b/, nom: "AVE", fr: "AVE (train)", en: "AVE (high-speed rail service)" },
-  { cle: "alvia", motif: /\balvia\b/i, nom: "Alvia", fr: "Alvia", en: "Alvia" },
-  { cle: "x2000", motif: /\bX\s?2000\b/i, nom: "X2000", fr: "X2000", en: "X 2000" },
-  { cle: "shinkansen", motif: /\bshinkansen\b/i, nom: "Shinkansen", fr: "Shinkansen", en: "Shinkansen" },
-  { cle: "acela", motif: /\bacela\b/i, nom: "Acela", fr: "Acela Express", en: "Acela" },
-  { cle: "leman-express", motif: /\bl[ée]man\s+express\b/i, nom: "Léman Express", fr: "Léman Express", en: "Léman Express" },
-  { cle: "transilien", motif: /\btransilien\b/i, nom: "Transilien", fr: "Transilien", en: "Transilien" },
-  { cle: "rer", motif: /\bRER\b/, nom: "RER", fr: "Réseau express régional d'Île-de-France", en: "Réseau Express Régional" },
-  { cle: "intercites", motif: /\bintercit[ée]s\b/i, nom: "Intercités", fr: "Intercités", en: "Intercités" },
-  { cle: "eurocity", motif: /\b(eurocity|EC)\b/, nom: "EuroCity", fr: "EuroCity", en: "EuroCity" },
-  { cle: "ter", motif: /\bTER\b/, nom: "TER", fr: "Transport express régional", en: "TER (rail network)" },
-  { cle: "regional-express", motif: /^(RE|IRE)\s?\d/, nom: "Regional-Express", fr: "Regional-Express", en: "Regional-Express" },
-  { cle: "s-bahn", motif: /\bS-?Bahn\b|^S\s?\d{1,2}$/i, nom: "S-Bahn", fr: "S-Bahn", en: "S-Bahn" },
-];
 
 type SujetTrain = { cle: string; nom: string; fr: string; en: string };
 

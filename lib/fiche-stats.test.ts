@@ -96,3 +96,10 @@ test("sujets : types de bateaux, genres de trains, transports urbains et satelli
   assert.deepEqual(recherchesWiki("sujet", "inconnu"), []);
   assert.ok(Object.keys(SUJETS_WIKI).every((k) => /^[a-z0-9-]+$/.test(k)), "clés en minuscules");
 });
+
+test("sujets : services de trains connus", () => {
+  assert.equal(cleSujet("service", "inoui"), "service-inoui");
+  assert.equal(cleSujet("service", "inconnu"), null);
+  assert.ok(codeValide("sujet", "service-eurostar"));
+  assert.deepEqual(recherchesWiki("sujet", "service-ice")[0], { langue: "fr", demande: { titre: "Intercity-Express" } });
+});

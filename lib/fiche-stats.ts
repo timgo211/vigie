@@ -52,6 +52,52 @@ export const SUJETS_WIKI: Record<string, { nom: string; fr: string; en: string; 
   "satellite-20580": { nom: "Télescope spatial Hubble", fr: "Télescope spatial Hubble", en: "Hubble Space Telescope", precision: "espace" },
 };
 
+/**
+ * Services et matériels connus : le nom du train (« TGV INOUI 6211 », « ICE 1557 »…)
+ * donne l'article Wikipédia dont on prend la photo. Liste fermée : le serveur ne cherche rien d'autre.
+ * L'ordre compte (le plus précis d'abord).
+ */
+export const TRAINS_CONNUS: { cle: string; motif: RegExp; nom: string; fr: string; en: string }[] = [
+  { cle: "inoui", motif: /\binou[iï]\b/i, nom: "TGV inOui", fr: "TGV inOui", en: "TGV inOui" },
+  { cle: "ouigo-classique", motif: /\bouigo\s+(train\s+)?classique\b/i, nom: "Ouigo Train Classique", fr: "Ouigo Train Classique", en: "Ouigo Train Classique" },
+  { cle: "ouigo", motif: /\bouigo\b/i, nom: "Ouigo", fr: "Ouigo", en: "Ouigo" },
+  { cle: "lyria", motif: /\blyria\b/i, nom: "TGV Lyria", fr: "TGV Lyria", en: "TGV Lyria" },
+  { cle: "eurostar", motif: /\b(eurostar|thalys)\b|\bEST\s?\d/i, nom: "Eurostar", fr: "Eurostar", en: "Eurostar" },
+  { cle: "tgv", motif: /\bTGV\b/i, nom: "TGV", fr: "TGV", en: "TGV" },
+  { cle: "ice", motif: /\bICE\b/, nom: "ICE", fr: "Intercity-Express", en: "Intercity Express" },
+  { cle: "railjet", motif: /\b(railjet|RJX?)\b/i, nom: "Railjet", fr: "Railjet", en: "Railjet" },
+  { cle: "nightjet", motif: /\b(nightjet|NJ)\b/i, nom: "Nightjet", fr: "Nightjet", en: "Nightjet" },
+  { cle: "frecciarossa", motif: /\b(frecciarossa|FR\s?\d)/i, nom: "Frecciarossa", fr: "Frecciarossa", en: "Frecciarossa" },
+  { cle: "italo", motif: /\bitalo\b/i, nom: "Italo", fr: "Italo (train)", en: "Italo (train)" },
+  { cle: "iryo", motif: /\biryo\b/i, nom: "Iryo", fr: "Iryo", en: "Iryo" },
+  { cle: "avlo", motif: /\bavlo\b/i, nom: "Avlo", fr: "Avlo", en: "Avlo" },
+  { cle: "ave", motif: /\bAVE\b/, nom: "AVE", fr: "AVE (train)", en: "AVE (high-speed rail service)" },
+  { cle: "alvia", motif: /\balvia\b/i, nom: "Alvia", fr: "Alvia", en: "Alvia" },
+  { cle: "x2000", motif: /\bX\s?2000\b/i, nom: "X2000", fr: "X2000", en: "X 2000" },
+  { cle: "shinkansen", motif: /\bshinkansen\b/i, nom: "Shinkansen", fr: "Shinkansen", en: "Shinkansen" },
+  { cle: "acela", motif: /\bacela\b/i, nom: "Acela", fr: "Acela Express", en: "Acela" },
+  { cle: "leman-express", motif: /\bl[ée]man\s+express\b/i, nom: "Léman Express", fr: "Léman Express", en: "Léman Express" },
+  { cle: "transilien", motif: /\btransilien\b/i, nom: "Transilien", fr: "Transilien", en: "Transilien" },
+  { cle: "rer", motif: /\bRER\b/, nom: "RER", fr: "Réseau express régional d'Île-de-France", en: "Réseau Express Régional" },
+  { cle: "intercites", motif: /\bintercit[ée]s\b/i, nom: "Intercités", fr: "Intercités", en: "Intercités" },
+  { cle: "eurocity", motif: /\b(eurocity|EC)\b/, nom: "EuroCity", fr: "EuroCity", en: "EuroCity" },
+  { cle: "ter", motif: /\bTER\b/, nom: "TER", fr: "Transport express régional", en: "TER (rail network)" },
+  { cle: "regional-express", motif: /^(RE|IRE)\s?\d/, nom: "Regional-Express", fr: "Regional-Express", en: "Regional-Express" },
+  { cle: "s-bahn", motif: /\bS-?Bahn\b|^S\s?\d{1,2}$/i, nom: "S-Bahn", fr: "S-Bahn", en: "S-Bahn" },
+];
+
+/** Le service connu d'un train d'après son nom (« TGV INOUI 6211 » → TGV inOui), ou null. */
+export function serviceTrain(nom: string): (typeof TRAINS_CONNUS)[number] | null {
+  return TRAINS_CONNUS.find((t) => t.motif.test(nom.trim())) ?? null;
+}
+
+/** Un sujet de fiche : SUJETS_WIKI, ou un service de train connu (« service-inoui »). */
+export function sujetWiki(code: string): { nom: string; fr: string; en: string; precision: string } | null {
+  if (Object.hasOwn(SUJETS_WIKI, code)) return SUJETS_WIKI[code];
+  const service = code.startsWith("service-") ? TRAINS_CONNUS.find((t) => `service-${t.cle}` === code) : undefined;
+  return service ? { nom: service.nom, fr: service.fr, en: service.en, precision: "train" } : null;
+}
+
 const GENRES_VERS_SUJET: Record<string, string> = {
   "navire/Cargo": "navire-cargo", "navire/Pétrolier": "navire-petrolier", "navire/Passagers": "navire-passagers",
   "navire/Pêche": "navire-peche", "navire/Remorqueur": "navire-remorqueur", "navire/Militaire": "navire-militaire",
@@ -65,9 +111,9 @@ const GENRES_VERS_SUJET: Record<string, string> = {
 };
 
 /** Le sujet Wikipédia d'un type de bateau, d'un genre de train ou de transport urbain, ou d'un satellite (null : aucun). */
-export function cleSujet(famille: "navire" | "train" | "urbain" | "satellite", valeur: string | number): string | null {
-  const cle = famille === "satellite" ? `satellite-${valeur}` : GENRES_VERS_SUJET[`${famille}/${valeur}`];
-  return cle && SUJETS_WIKI[cle] ? cle : null;
+export function cleSujet(famille: "navire" | "train" | "urbain" | "satellite" | "service", valeur: string | number): string | null {
+  const cle = famille === "satellite" || famille === "service" ? `${famille}-${valeur}` : GENRES_VERS_SUJET[`${famille}/${valeur}`];
+  return cle && sujetWiki(cle) ? cle : null;
 }
 
 /** Fiche d'un modèle (A20N…), d'une compagnie (AFR…) ou d'un sujet (voir SUJETS_WIKI), renvoyée par /api/fiche. */
@@ -123,7 +169,7 @@ export function convertirCompagnie(reponse: unknown): { nom: string; pays: strin
 /** Les recherches Wikipédia à essayer, dans l'ordre, pour un modèle ou une compagnie. */
 export function recherchesWiki(genre: FicheStats["genre"], nom: string): { langue: "fr" | "en"; demande: { titre: string } | { recherche: string } }[] {
   if (genre === "sujet") {
-    const sujet = SUJETS_WIKI[nom];
+    const sujet = sujetWiki(nom);
     if (!sujet) return [];
     return [
       { langue: "fr", demande: { titre: sujet.fr } },
@@ -142,5 +188,5 @@ export function recherchesWiki(genre: FicheStats["genre"], nom: string): { langu
 /** Code valide : 2 à 4 lettres ou chiffres (modèle), 3 lettres (compagnie) ou une clé de SUJETS_WIKI (sujet). */
 export function codeValide(genre: string, code: string): genre is FicheStats["genre"] {
   return (genre === "modele" && /^[A-Z0-9]{2,4}$/.test(code)) || (genre === "compagnie" && /^[A-Z]{3}$/.test(code))
-    || (genre === "sujet" && Object.hasOwn(SUJETS_WIKI, code));
+    || (genre === "sujet" && sujetWiki(code) !== null);
 }

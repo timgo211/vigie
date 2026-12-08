@@ -1,8 +1,8 @@
 // Route serveur : /api/fiche?genre=modele&code=A20N, /api/fiche?genre=compagnie&code=AFR
-// ou /api/fiche?genre=sujet&code=navire-cargo (liste fermée : SUJETS_WIKI)
+// ou /api/fiche?genre=sujet&code=navire-cargo (liste fermée : SUJETS_WIKI et services de trains connus)
 // Descriptif et photo pour les fiches des statistiques (Wikipédia, adsbdb.com pour les compagnies).
 import { NextResponse } from "next/server";
-import { SUJETS_WIKI, adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki, type FicheStats } from "@/lib/fiche-stats.ts";
+import { sujetWiki, adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki, type FicheStats } from "@/lib/fiche-stats.ts";
 import { NOMS_COMPAGNIES, NOMS_TYPES_AVION } from "@/lib/filtres.ts";
 import { limiter } from "@/lib/securite.ts";
 
@@ -23,7 +23,7 @@ async function lireJSON(adresse: string): Promise<unknown> {
 }
 
 async function chercherWiki(genre: FicheStats["genre"], nom: string) {
-  const titreAnglais = genre === "sujet" ? SUJETS_WIKI[nom]?.en ?? nom : nom;
+  const titreAnglais = genre === "sujet" ? sujetWiki(nom)?.en ?? nom : nom;
   for (const { langue, demande } of recherchesWiki(genre, nom)) {
     const resume = convertirWiki(await lireJSON(adresseWiki(langue, demande)));
     if (!resume) continue;
@@ -53,7 +53,7 @@ export async function GET(requete: Request) {
 
   let fiche: FicheStats;
   if (genre === "sujet") {
-    fiche = { genre, code, nom: SUJETS_WIKI[code].nom, wiki: await chercherWiki(genre, code) };
+    fiche = { genre, code, nom: sujetWiki(code)!.nom, wiki: await chercherWiki(genre, code) };
   } else if (genre === "modele") {
     const nom = NOMS_TYPES_AVION[code] ?? code;
     fiche = { genre, code, nom, wiki: await chercherWiki(genre, nom) };

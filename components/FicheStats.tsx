@@ -6,7 +6,7 @@
 // - Appareil : /api/vol (adsbdb + photo Planespotters, crédit du photographe obligatoire).
 // - Modèle et compagnie : /api/fiche (texte et photo de Wikipédia, article toujours cité).
 import { useEffect, useState } from "react";
-import { cleSujet, SUJETS_WIKI, type FicheStats as Fiche } from "@/lib/fiche-stats.ts";
+import { cleSujet, sujetWiki, type FicheStats as Fiche } from "@/lib/fiche-stats.ts";
 import type { InfosNavire } from "@/lib/navire.ts";
 import { NOMS_COMPAGNIES, NOMS_TYPES_AVION } from "@/lib/filtres.ts";
 import type { AppareilVu, AppareilRare, BateauVu, BateauRemarquable } from "@/lib/stats.ts";
@@ -148,7 +148,7 @@ export default function FicheStats({ choix, surRetour, surChoisir }: {
     );
   }
 
-  const nom = fiche?.nom ?? (choix.genre === "modele" ? nomModele(choix.code) : choix.genre === "compagnie" ? nomCompagnie(choix.code) : SUJETS_WIKI[choix.code]?.nom ?? choix.code);
+  const nom = fiche?.nom ?? (choix.genre === "modele" ? nomModele(choix.code) : choix.genre === "compagnie" ? nomCompagnie(choix.code) : sujetWiki(choix.code)?.nom ?? choix.code);
   const wiki = fiche?.wiki ?? null;
   return (
     <div className="fiche-stats">
