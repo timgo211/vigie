@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DERNIERS_MAX, listeRares, noterPassages, statsVides, type Stats } from "./stats.ts";
+import { DERNIERS_MAX, listeBateauxRemarquables, listeRares, noterPassages, statsVides, type Stats } from "./stats.ts";
+import type { Bateau } from "./bateaux.ts";
+import type { Train } from "./trains-monde.ts";
 import type { Avion } from "./avions.ts";
 
 const ici = { latitude: 48.85, longitude: 2.35 };
@@ -52,4 +54,61 @@ test("noterPassages : stats enregistrées avant l'ajout des appareils rares", ()
   assert.equal(listeRares(s).length, 1);
   assert.equal(s.derniers!.length, 1);
   assert.equal(listeRares(anciennes).length, 0);
+});
+
+const bateau = (mmsi: number, plus: Partial<Bateau> = {}): Bateau => ({
+  mmsi, nom: "NORMANDIE", latitude: 48.86, longitude: 2.36, vitesse: 12, cap: 0, destination: null, type: "Passagers", vuLe: 0, ...plus,
+});
+const train = (id: string, plus: Partial<Train> = {}): Train => ({
+  id, nom: "TGV 6201", genre: "Grande vitesse", depuis: "Paris", vers: "Lyon", depart: 0, arrivee: 1, retardMin: 0, tempsReel: false,
+  latitude: 48.86, longitude: 2.36, cap: null, vitesseKmh: 250, ...plus,
+});
+
+test("noterPassages : bateaux par type, remarquables, records (vitesse AIS fausse ignorée)", () => {
+  let s = statsVides(0);
+  s = noterPassages(s, ici, [], [
+    bateau(227000001),
+    bateau(227000002, { nom: "FREMM AQUITAINE", type: "Militaire", vitesse: 102.3, latitude: 48.851 }),
+    bateau(227000003, { nom: null, type: "Cargo", vitesse: 18, latitude: 49.5 }),
+  ], [], 1_000);
+  assert.equal(s.bateaux, 2, "le cargo est trop loin");
+  assert.deepEqual(s.bateauxTypes, { Passagers: 1, Militaire: 1 });
+  assert.deepEqual(listeBateauxRemarquables(s).map((b) => b.mmsi), [227000002]);
+  assert.equal(s.recordsBateaux!.plusRapide!.mmsi, 227000001, "102,3 nœuds = vitesse inconnue");
+  assert.equal(s.recordsBateaux!.plusProche!.nom, "FREMM AQUITAINE");
+  assert.equal(s.bateauxDerniers!.length, 2);
+  s = noterPassages(s, ici, [], [bateau(227000002, { nom: "FREMM AQUITAINE", type: "Militaire" })], [], 1_000 + 7 * 3_600_000);
+  assert.equal(s.bateauxRemarquables!["227000002"].passages, 2);
+  assert.equal(s.bateauxDerniers![0].mmsi, 227000002);
+});
+
+test("noterPassages : trains et transports urbains comptés à part", () => {
+  let s = statsVides(0);
+  s = noterPassages(s, ici, [], [], [
+    train("t1"),
+    train("t2", { nom: "TER 860001", genre: "Régional", vitesseKmh: 90, retardMin: 12, tempsReel: true }),
+    train("u1", { urbain: true, genre: "Tram", nom: "Tram T3a", gps: undefined }),
+    train("u2", { urbain: true, genre: "Bus", nom: "Bus 38", gps: "RATP" }),
+    train("u3", { urbain: true, genre: "Bus", nom: "Bus" }),
+  ], 1_000);
+  assert.equal(s.trains, 2);
+  assert.equal(s.urbains, 3);
+  assert.deepEqual(s.trainsGenres, { "Grande vitesse": 1, "Régional": 1 });
+  assert.deepEqual(s.urbainsGenres, { Tram: 1, Bus: 2 });
+  assert.deepEqual(s.urbainsLignes, { "Tram T3a": 1, "Bus 38": 1 }, "un bus sans numéro de ligne n'est pas une ligne");
+  assert.deepEqual(s.urbainsReseaux, { RATP: 1 });
+  assert.equal(s.recordsTrains!.plusRapide!.nom, "TGV 6201");
+  assert.equal(s.recordsTrains!.plusEnRetard!.valeur, 12);
+  assert.equal(s.recordsTrains!.plusEnRetard!.genre, "Régional");
+  assert.equal(s.trainsDerniers!.length, 2);
+  assert.equal(s.records.plusHaut, undefined, "pas de record d'avion");
+});
+
+test("noterPassages : stats enregistrées avant les onglets par véhicule", () => {
+  const anciennes = { depuis: 0, vus: {}, avions: 3, bateaux: 2, trains: 1, compagnies: {}, types: {}, records: {} } as Stats;
+  const s = noterPassages(anciennes, ici, [], [bateau(227000001)], [train("u1", { urbain: true, genre: "Métro", nom: "Métro 14" })], 5);
+  assert.equal(s.bateaux, 3);
+  assert.equal(s.urbains, 1);
+  assert.equal(s.trains, 1);
+  assert.equal(listeBateauxRemarquables(anciennes).length, 0);
 });

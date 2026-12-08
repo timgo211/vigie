@@ -102,6 +102,16 @@ await etape("Autour de moi : rayons, historique et stats", async () => {
   }
   if (await bouton("10 km").isVisible()) await fermer();
 });
+await etape("Stats : un onglet par type de véhicule", async () => {
+  if (!(await bouton("📊 Stats").isVisible())) await bouton("Autour de moi").click();
+  await bouton("📊 Stats").click();
+  for (const [onglet, attendu] of [[/Bateaux/, /bateaux passés/], [/Trains/, /trains passés/], [/Bus, trams/, /bus, trams et métros passés/], [/Satellites/, /passages|Satellites|indisponibles|Calcul/], [/Avions/, /avions passés/]]) {
+    await page.getByRole("tab", { name: onglet }).click();
+    await texte(attendu).waitFor({ timeout: 10_000 });
+  }
+  await fermer();
+  if (await bouton("10 km").isVisible()) await fermer();
+});
 await etape("Filtres détaillés", async () => {
   await bouton("🔎 Filtres").click();
   await texte(/Type d.appareil/).waitFor();
