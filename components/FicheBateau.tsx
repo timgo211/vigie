@@ -4,6 +4,7 @@ import type { Bateau } from "@/lib/bateaux.ts";
 import type { InfosNavire } from "@/lib/navire.ts";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
 import Onglets from "./Onglets";
+import PhotoLibre from "./PhotoLibre";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -78,13 +79,11 @@ export default function FicheBateau({ bateau, infos, surFermer, favori, surFavor
       <Onglets historique={historique}>
       {infos?.pres && <p className="fiche-note">Près de {infos.pres}</p>}
 
-      {infos?.photo && (
-        <a className="vol-photo" href={infos.photo} target="_blank" rel="noreferrer">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={infos.photo} alt={`Photo de ${titre}`} loading="lazy" />
-          <span>Photo : Wikimedia Commons</span>
-        </a>
-      )}
+      <PhotoLibre
+        adresse={infos ? `/api/photo?type=bateau&mmsi=${bateau.mmsi}${infos.imo ? `&imo=${infos.imo}` : ""}` : null}
+        alt={`Photo de ${titre}`}
+        secours={infos?.photo}
+      />
 
       {(infos?.destination ?? bateau.destination) && (
         <div className="vol-route">

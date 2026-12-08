@@ -3,6 +3,7 @@
 import type { DetailsTrain, Train } from "@/lib/trains-monde.ts";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
 import Onglets from "./Onglets";
+import PhotoLibre from "./PhotoLibre";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -45,6 +46,13 @@ function FriseArrets({ arrets, nom }: { arrets: DetailsTrain["arrets"]; nom: str
   );
 }
 
+/** Adresse de la photo du type de train (le serveur la choisit d'après le nom, le genre et l'opérateur). */
+function adressePhoto(train: Train, operateur: string | null | undefined): string {
+  const p = new URLSearchParams({ type: "train", nom: train.nom, genre: train.genre });
+  if (operateur) p.set("operateur", operateur);
+  return `/api/photo?${p}`;
+}
+
 /** "14:05" */
 function heure(ms: number): string {
   return new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -63,6 +71,7 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
         <h2>{train.nom}</h2>
         <Onglets historique={historique}>
         <p className="fiche-note">{train.genre} · {train.gps}</p>
+        <PhotoLibre adresse={adressePhoto(train, null)} alt={`Photo d'un ${train.genre.toLowerCase()}`} note="photo du type de véhicule" />
         <dl>
           {train.vers && (<><dt>Direction</dt><dd>{train.vers}</dd></>)}
           {train.vitesseKmh !== null && (<><dt>Vitesse</dt><dd>{train.vitesseKmh} km/h</dd></>)}
@@ -99,6 +108,11 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
       <h2>{train.nom}</h2>
       <Onglets historique={historique}>
       <p className="fiche-note">{train.genre}</p>
+      <PhotoLibre
+        adresse={details !== null ? adressePhoto(train, details.operateur) : null}
+        alt={`Photo du type de train ${train.nom}`}
+        note="photo du type de train"
+      />
       {details?.supprime && <p className="fiche-note etat-supprime">Train supprimé</p>}
       <dl>
         {details?.operateur && (<><dt>Opérateur</dt><dd>{details.operateur}</dd></>)}
