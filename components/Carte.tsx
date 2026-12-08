@@ -811,7 +811,7 @@ export default function Carte() {
   useEffect(() => {
     if (!maPosition) return;
     statsRef.current ??= lire<Stats>(CLE_STATS, statsVides());
-    const suivantes = noterPassages(statsRef.current, maPosition, avions, bateaux, trains.filter((t) => !t.urbain));
+    const suivantes = noterPassages(statsRef.current, maPosition, avions, bateaux, trains);
     if (suivantes !== statsRef.current) { statsRef.current = suivantes; ecrire(CLE_STATS, suivantes); }
     // Survols et bruit : les avions passés bas près de moi (10 km, sous 10 000 ft).
     survolsRef.current ??= lireJournal(lire<unknown>(CLE_SURVOLS, []));
@@ -2665,7 +2665,7 @@ export default function Carte() {
           surFermer={() => setOutil(null)}
         />
       )}
-      {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} />}
+      {statsOuvert && <Statistiques surFermer={() => setStatsOuvert(false)} position={maPosition} />}
       {historiqueOuvert && <HistoriqueAlertes surFermer={() => setHistoriqueOuvert(false)} />}
       {bateauChoisi && (
         <FicheBateau

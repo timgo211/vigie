@@ -7,8 +7,8 @@ import { distanceKm, type Point } from "./distance.ts";
 import { codeCompagnie } from "./filtres.ts";
 import { volSpecial } from "./vols-speciaux.ts";
 
-/** Un record : la valeur, ce qui l'a fait (et son code hex pour un avion) et quand. */
-export type Record_ = { valeur: number; nom: string; date: number; hex?: string };
+/** Un record : la valeur, ce qui l'a fait (son code hex pour un avion, son MMSI pour un bateau) et quand. */
+export type Record_ = { valeur: number; nom: string; date: number; hex?: string; mmsi?: number; genre?: string };
 
 /** Un avion vu près de chez toi (pour les listes où l'on peut le toucher pour voir sa fiche). */
 export type AppareilVu = {
@@ -32,6 +32,18 @@ export type AppareilRare = AppareilVu & {
   premier: number;
 };
 
+/** Un bateau vu près de chez toi. */
+export type BateauVu = { mmsi: number; nom: string; type: string | null; date: number };
+
+/** Un bateau remarquable (militaire, police, sauvetage, grande vitesse…), avec son nombre de passages. */
+export type BateauRemarquable = BateauVu & { passages: number; premier: number };
+
+/** Un train vu près de chez toi (son identifiant change chaque jour : on garde de quoi l'afficher). */
+export type TrainVu = { id: string; nom: string; genre: string; depuis: string; vers: string; retardMin: number; date: number };
+
+/** Les types de bateaux qu'on met de côté (rares près de chez soi). */
+export const TYPES_REMARQUABLES = new Set(["Militaire", "Police", "Sauvetage", "Grande vitesse", "Pilote"]);
+
 export type Stats = {
   depuis: number;
   /** Identifiants déjà comptés ("a-<hex>", "b-<mmsi>", "t-<id>") → dernière fois vus. */
@@ -48,6 +60,23 @@ export type Stats = {
   rares?: Record<string, AppareilRare>;
   /** Les derniers avions passés, du plus récent au plus ancien. */
   derniers?: AppareilVu[];
+
+  // Les champs suivants sont absents des stats enregistrées avant les onglets par véhicule.
+  /** Bus, trams, métros… passés près de toi. */
+  urbains?: number;
+  /** Nombre de bateaux par type (Cargo, Voilier…). */
+  bateauxTypes?: Record<string, number>;
+  bateauxDerniers?: BateauVu[];
+  bateauxRemarquables?: Record<string, BateauRemarquable>;
+  recordsBateaux?: { plusRapide?: Record_; plusProche?: Record_ };
+  /** Nombre de trains par genre (Grande vitesse, Régional…). */
+  trainsGenres?: Record<string, number>;
+  trainsDerniers?: TrainVu[];
+  recordsTrains?: { plusRapide?: Record_; plusEnRetard?: Record_; plusProche?: Record_ };
+  /** Nombre de bus, trams, métros… par genre, par ligne et par réseau. */
+  urbainsGenres?: Record<string, number>;
+  urbainsLignes?: Record<string, number>;
+  urbainsReseaux?: Record<string, number>;
 };
 
 /** Rayon compté comme "près de chez toi", en km. */
@@ -55,26 +84,51 @@ export const RAYON_STATS_KM = 25;
 /** Un même avion revu après ce délai compte comme un nouveau passage. */
 const NOUVEAU_PASSAGE_MS = 6 * 3_600_000;
 /** On ne garde pas plus d'identifiants que ça (le plus ancien part). */
-const VUS_MAX = 3000;
+const VUS_MAX = 5000;
 /** On garde au plus tant d'appareils rares (les plus anciens partent). */
 const RARES_MAX = 100;
 /** Nombre de derniers passages gardés. */
 export const DERNIERS_MAX = 10;
+/** Au-delà, on garde les lignes les plus vues (les autres partent). */
+const LIGNES_MAX = 200;
+/** Au-dessus de cette vitesse (nœuds), l'AIS se trompe (102,3 = « inconnue »). */
+const VITESSE_BATEAU_MAX = 60;
 
 export function statsVides(maintenant = Date.now()): Stats {
-  return { depuis: maintenant, vus: {}, avions: 0, bateaux: 0, trains: 0, compagnies: {}, types: {}, records: {}, rares: {}, derniers: [] };
+  return {
+    depuis: maintenant, vus: {}, avions: 0, bateaux: 0, trains: 0, compagnies: {}, types: {}, records: {}, rares: {}, derniers: [],
+    urbains: 0, bateauxTypes: {}, bateauxDerniers: [], bateauxRemarquables: {}, recordsBateaux: {},
+    trainsGenres: {}, trainsDerniers: [], recordsTrains: {}, urbainsGenres: {}, urbainsLignes: {}, urbainsReseaux: {},
+  };
 }
 
-function battre(actuel: Record_ | undefined, valeur: number, nom: string, date: number, plusGrand: boolean, hex?: string): Record_ | undefined {
-  if (!actuel || (plusGrand ? valeur > actuel.valeur : valeur < actuel.valeur)) return hex ? { valeur, nom, date, hex } : { valeur, nom, date };
+function battre(actuel: Record_ | undefined, valeur: number, nom: string, date: number, plusGrand: boolean, hex?: string, plus?: Partial<Record_>): Record_ | undefined {
+  if (!actuel || (plusGrand ? valeur > actuel.valeur : valeur < actuel.valeur)) return { valeur, nom, date, ...(hex ? { hex } : {}), ...plus };
   return actuel;
 }
 
-/** Ajoute ce qui est dans le rayon autour de `ici`. Renvoie de nouvelles stats (ou les mêmes si rien n'a changé). */
+const ajouter = (comptes: Record<string, number>, cle: string) => { comptes[cle] = (comptes[cle] ?? 0) + 1; };
+
+/** Garde les `max` entrées les plus fréquentes d'un tableau de comptes. */
+function garderLesPlusVus(comptes: Record<string, number>, max: number) {
+  const entrees = Object.entries(comptes);
+  if (entrees.length <= max) return;
+  for (const [cle] of entrees.sort((a, b) => a[1] - b[1]).slice(0, entrees.length - max)) delete comptes[cle];
+}
+
+/**
+ * Ajoute ce qui est dans le rayon autour de `ici`. Renvoie de nouvelles stats (ou les mêmes si rien n'a changé).
+ * `trains` contient aussi les transports urbains (urbain: true), comptés à part.
+ */
 export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux: Bateau[], trains: Train[], maintenant = Date.now()): Stats {
   const s: Stats = {
     ...stats, vus: { ...stats.vus }, compagnies: { ...stats.compagnies }, types: { ...stats.types }, records: { ...stats.records },
     rares: { ...(stats.rares ?? {}) }, derniers: [...(stats.derniers ?? [])],
+    urbains: stats.urbains ?? 0,
+    bateauxTypes: { ...(stats.bateauxTypes ?? {}) }, bateauxDerniers: [...(stats.bateauxDerniers ?? [])],
+    bateauxRemarquables: { ...(stats.bateauxRemarquables ?? {}) }, recordsBateaux: { ...(stats.recordsBateaux ?? {}) },
+    trainsGenres: { ...(stats.trainsGenres ?? {}) }, trainsDerniers: [...(stats.trainsDerniers ?? [])], recordsTrains: { ...(stats.recordsTrains ?? {}) },
+    urbainsGenres: { ...(stats.urbainsGenres ?? {}) }, urbainsLignes: { ...(stats.urbainsLignes ?? {}) }, urbainsReseaux: { ...(stats.urbainsReseaux ?? {}) },
   };
   const rares = s.rares!;
   let change = false;
@@ -108,15 +162,49 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
     if (typeof a.vitesse === "number" && a.altitude !== "sol") s.records.plusRapide = battre(s.records.plusRapide, a.vitesse, nom, maintenant, true, a.hex);
     if (a.altitude !== "sol") s.records.plusProche = battre(s.records.plusProche, Math.round(d * 10) / 10, nom, maintenant, false, a.hex);
   }
+  const rb = s.recordsBateaux!;
   for (const b of bateaux) {
-    if (distanceKm(ici, b) > RAYON_STATS_KM) continue;
+    const d = distanceKm(ici, b);
+    if (d > RAYON_STATS_KM) continue;
     change = true;
-    if (nouveau(`b-${b.mmsi}`)) s.bateaux++;
+    const nom = b.nom?.trim() || `MMSI ${b.mmsi}`;
+    if (nouveau(`b-${b.mmsi}`)) {
+      s.bateaux++;
+      const vu: BateauVu = { mmsi: b.mmsi, nom, type: b.type, date: maintenant };
+      if (b.type) ajouter(s.bateauxTypes!, b.type);
+      s.bateauxDerniers = [vu, ...s.bateauxDerniers!.filter((x) => x.mmsi !== b.mmsi)].slice(0, DERNIERS_MAX);
+      if (b.type && TYPES_REMARQUABLES.has(b.type)) {
+        const avant = s.bateauxRemarquables![b.mmsi];
+        s.bateauxRemarquables![b.mmsi] = { ...vu, passages: (avant?.passages ?? 0) + 1, premier: avant?.premier ?? maintenant };
+      }
+    }
+    if (typeof b.vitesse === "number" && b.vitesse < VITESSE_BATEAU_MAX) rb.plusRapide = battre(rb.plusRapide, b.vitesse, nom, maintenant, true, undefined, { mmsi: b.mmsi });
+    rb.plusProche = battre(rb.plusProche, Math.round(d * 10) / 10, nom, maintenant, false, undefined, { mmsi: b.mmsi });
   }
+  const rt = s.recordsTrains!;
   for (const t of trains) {
-    if (distanceKm(ici, t) > RAYON_STATS_KM) continue;
+    const d = distanceKm(ici, t);
+    if (d > RAYON_STATS_KM) continue;
     change = true;
-    if (nouveau(`t-${t.id}`)) s.trains++;
+    if (t.urbain) {
+      if (nouveau(`u-${t.id}`)) {
+        s.urbains!++;
+        ajouter(s.urbainsGenres!, t.genre);
+        if (t.nom && t.nom !== t.genre) ajouter(s.urbainsLignes!, t.nom);
+        if (t.gps) ajouter(s.urbainsReseaux!, t.gps);
+      }
+      continue;
+    }
+    if (nouveau(`t-${t.id}`)) {
+      s.trains++;
+      ajouter(s.trainsGenres!, t.genre);
+      const vu: TrainVu = { id: t.id, nom: t.nom, genre: t.genre, depuis: t.depuis, vers: t.vers, retardMin: t.retardMin, date: maintenant };
+      s.trainsDerniers = [vu, ...s.trainsDerniers!.filter((x) => x.id !== t.id)].slice(0, DERNIERS_MAX);
+    }
+    const plus = { genre: t.genre };
+    if (typeof t.vitesseKmh === "number") rt.plusRapide = battre(rt.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
+    if (t.tempsReel && t.retardMin > 0) rt.plusEnRetard = battre(rt.plusEnRetard, t.retardMin, t.nom, maintenant, true, undefined, plus);
+    rt.plusProche = battre(rt.plusProche, Math.round(d * 10) / 10, t.nom, maintenant, false, undefined, plus);
   }
   if (!change) return stats;
 
@@ -125,6 +213,11 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
   if (hexRares.length > RARES_MAX) {
     for (const r of Object.values(rares).sort((x, y) => x.date - y.date).slice(0, hexRares.length - RARES_MAX)) delete rares[r.hex];
   }
+  const remarquables = Object.values(s.bateauxRemarquables!);
+  if (remarquables.length > RARES_MAX) {
+    for (const r of remarquables.sort((x, y) => x.date - y.date).slice(0, remarquables.length - RARES_MAX)) delete s.bateauxRemarquables![r.mmsi];
+  }
+  garderLesPlusVus(s.urbainsLignes!, LIGNES_MAX);
   const ids = Object.keys(s.vus);
   if (ids.length > VUS_MAX) {
     for (const [id] of Object.entries(s.vus).sort((x, y) => x[1] - y[1]).slice(0, ids.length - VUS_MAX)) delete s.vus[id];
@@ -135,6 +228,11 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
 /** Les `n` plus fréquents d'un tableau de comptes, du plus grand au plus petit. */
 export function lesPlusFrequents(comptes: Record<string, number>, n = 5): [string, number][] {
   return Object.entries(comptes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n);
+}
+
+/** Les bateaux remarquables, du plus récemment vu au plus ancien. */
+export function listeBateauxRemarquables(stats: Stats): BateauRemarquable[] {
+  return Object.values(stats.bateauxRemarquables ?? {}).sort((a, b) => b.date - a.date);
 }
 
 /** Les appareils rares, du plus récemment vu au plus ancien. */

@@ -1,7 +1,8 @@
-// Route serveur : /api/fiche?genre=modele&code=A20N ou /api/fiche?genre=compagnie&code=AFR
+// Route serveur : /api/fiche?genre=modele&code=A20N, /api/fiche?genre=compagnie&code=AFR
+// ou /api/fiche?genre=sujet&code=navire-cargo (liste fermée : SUJETS_WIKI)
 // Descriptif et photo pour les fiches des statistiques (Wikipédia, adsbdb.com pour les compagnies).
 import { NextResponse } from "next/server";
-import { adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki, type FicheStats } from "@/lib/fiche-stats.ts";
+import { SUJETS_WIKI, adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki, type FicheStats } from "@/lib/fiche-stats.ts";
 import { NOMS_COMPAGNIES, NOMS_TYPES_AVION } from "@/lib/filtres.ts";
 import { limiter } from "@/lib/securite.ts";
 
@@ -22,11 +23,12 @@ async function lireJSON(adresse: string): Promise<unknown> {
 }
 
 async function chercherWiki(genre: FicheStats["genre"], nom: string) {
+  const titreAnglais = genre === "sujet" ? SUJETS_WIKI[nom]?.en ?? nom : nom;
   for (const { langue, demande } of recherchesWiki(genre, nom)) {
     const resume = convertirWiki(await lireJSON(adresseWiki(langue, demande)));
     if (!resume) continue;
     // Article français sans image (souvent le cas des compagnies) : on prend celle de l'article anglais.
-    if (!resume.photo && langue === "fr") return completerPhoto(resume, convertirWiki(await lireJSON(adresseWiki("en", { titre: nom }))));
+    if (!resume.photo && langue === "fr") return completerPhoto(resume, convertirWiki(await lireJSON(adresseWiki("en", { titre: titreAnglais }))));
     return resume;
   }
   return null;
@@ -37,7 +39,9 @@ export async function GET(requete: Request) {
   if (refus) return refus;
   const params = new URL(requete.url).searchParams;
   const genre = params.get("genre") ?? "";
-  const code = (params.get("code") ?? "").toUpperCase();
+  const brut = params.get("code") ?? "";
+  // Les sujets sont en minuscules (navire-cargo), les codes d'avions et de compagnies en majuscules.
+  const code = genre === "sujet" ? brut.toLowerCase() : brut.toUpperCase();
   if (!codeValide(genre, code)) return NextResponse.json({ erreur: "Paramètres invalides." }, { status: 400 });
   if (MODE_DEMO) {
     const { ficheExemple } = await import("@/lib/exemple-fiche.ts");
@@ -48,7 +52,9 @@ export async function GET(requete: Request) {
   if (enCache && Date.now() - enCache.date < CACHE_MS) return NextResponse.json({ fiche: enCache.fiche });
 
   let fiche: FicheStats;
-  if (genre === "modele") {
+  if (genre === "sujet") {
+    fiche = { genre, code, nom: SUJETS_WIKI[code].nom, wiki: await chercherWiki(genre, code) };
+  } else if (genre === "modele") {
     const nom = NOMS_TYPES_AVION[code] ?? code;
     fiche = { genre, code, nom, wiki: await chercherWiki(genre, nom) };
   } else {

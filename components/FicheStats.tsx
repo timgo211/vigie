@@ -1,19 +1,25 @@
 "use client";
-// Fiche ouverte depuis les statistiques : un appareil (avion précis), un modèle ou une compagnie,
+// Fiche ouverte depuis les statistiques : un appareil (avion précis), un modèle, une compagnie,
+// un bateau précis ou un sujet (type de bateau, genre de train, bus/tram/métro, satellite),
 // avec un descriptif et une photo.
+// - Bateau : /api/bateau (Open Waters).
 // - Appareil : /api/vol (adsbdb + photo Planespotters, crédit du photographe obligatoire).
 // - Modèle et compagnie : /api/fiche (texte et photo de Wikipédia, article toujours cité).
 import { useEffect, useState } from "react";
-import type { FicheStats as Fiche } from "@/lib/fiche-stats.ts";
+import { cleSujet, SUJETS_WIKI, type FicheStats as Fiche } from "@/lib/fiche-stats.ts";
+import type { InfosNavire } from "@/lib/navire.ts";
 import { NOMS_COMPAGNIES, NOMS_TYPES_AVION } from "@/lib/filtres.ts";
-import type { AppareilVu, AppareilRare } from "@/lib/stats.ts";
+import type { AppareilVu, AppareilRare, BateauVu, BateauRemarquable } from "@/lib/stats.ts";
 import type { InfosVol } from "@/lib/vol.ts";
 
 /** Ce qu'on a touché dans les statistiques. */
 export type ChoixFiche =
   | { genre: "appareil"; appareil: AppareilVu | AppareilRare }
   | { genre: "modele"; code: string }
-  | { genre: "compagnie"; code: string };
+  | { genre: "compagnie"; code: string }
+  | { genre: "bateau"; bateau: BateauVu | BateauRemarquable }
+  /** Un sujet de SUJETS_WIKI (navire-cargo, train-nuit, urbain-tram, satellite-25544…). */
+  | { genre: "sujet"; code: string };
 
 const date = (ms: number) => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
@@ -28,23 +34,28 @@ export default function FicheStats({ choix, surRetour, surChoisir }: {
   surChoisir: (c: ChoixFiche) => void;
 }) {
   const [infos, setInfos] = useState<InfosVol | null>(null);
+  const [navire, setNavire] = useState<InfosNavire | null>(null);
   const [fiche, setFiche] = useState<Fiche | null>(null);
   const [etat, setEtat] = useState<"chargement" | "ok" | "erreur">("chargement");
-  const cle = choix.genre === "appareil" ? choix.appareil.hex : `${choix.genre}/${choix.code}`;
+  const cle = choix.genre === "appareil" ? choix.appareil.hex : choix.genre === "bateau" ? `bateau/${choix.bateau.mmsi}` : `${choix.genre}/${choix.code}`;
 
   useEffect(() => {
     let actif = true;
     setEtat("chargement");
     setInfos(null);
     setFiche(null);
+    setNavire(null);
     const adresse = choix.genre === "appareil"
       ? `/api/vol?hex=${encodeURIComponent(choix.appareil.hex)}`
-      : `/api/fiche?genre=${choix.genre}&code=${encodeURIComponent(choix.code)}`;
+      : choix.genre === "bateau"
+        ? `/api/bateau?mmsi=${choix.bateau.mmsi}`
+        : `/api/fiche?genre=${choix.genre}&code=${encodeURIComponent(choix.code)}`;
     fetch(adresse)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { infos?: InfosVol; fiche?: Fiche }) => {
+      .then((d: { infos?: InfosVol | InfosNavire; fiche?: Fiche }) => {
         if (!actif) return;
-        if (d.infos) setInfos(d.infos);
+        if (d.infos && choix.genre === "bateau") setNavire(d.infos as InfosNavire);
+        else if (d.infos) setInfos(d.infos as InfosVol);
         if (d.fiche) setFiche(d.fiche);
         setEtat("ok");
       })
@@ -94,13 +105,56 @@ export default function FicheStats({ choix, surRetour, surChoisir }: {
     );
   }
 
-  const nom = fiche?.nom ?? (choix.genre === "modele" ? nomModele(choix.code) : nomCompagnie(choix.code));
+  if (choix.genre === "bateau") {
+    const b = choix.bateau;
+    const remarquable = "passages" in b ? b : null;
+    const sujet = b.type ? cleSujet("navire", b.type) : null;
+    const dimensions = navire?.longueur ? `${navire.longueur} m${navire.largeur ? ` × ${navire.largeur} m` : ""}` : null;
+    return (
+      <div className="fiche-stats">
+        {retour}
+        <h3 className="fiche-stats-titre">🚢 {b.nom}</h3>
+        {b.type && <p className="fiche-stats-rare">{b.type}</p>}
+        {etat === "chargement" && <p className="autour-note">Chargement de la fiche…</p>}
+        {etat === "erreur" && <p className="autour-note">Fiche indisponible pour le moment.</p>}
+        {navire?.photo && (
+          <a className="vol-photo" href={navire.photo} target="_blank" rel="noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={navire.photo} alt={`Photo de ${b.nom}`} loading="lazy" />
+            <span>Photo : Wikimedia Commons</span>
+          </a>
+        )}
+        <dl className="stats-records">
+          {navire?.pavillon && <><dt>Pavillon</dt><dd>{navire.pavillon}</dd></>}
+          {dimensions && <><dt>Dimensions</dt><dd>{dimensions}</dd></>}
+          {navire?.anneeConstruction && <><dt>Construit en</dt><dd>{navire.anneeConstruction}</dd></>}
+          {(navire?.exploitant || navire?.proprietaire) && <><dt>Armateur</dt><dd>{navire.exploitant ?? navire.proprietaire}</dd></>}
+          {navire?.portAttache && <><dt>Port d&apos;attache</dt><dd>{navire.portAttache}</dd></>}
+          {navire?.destination && <><dt>Destination</dt><dd>{navire.destination}</dd></>}
+          <dt>MMSI</dt><dd>{b.mmsi}</dd>
+          {navire?.imo && <><dt>IMO</dt><dd>{navire.imo}</dd></>}
+          {remarquable ? (
+            <><dt>Vu</dt><dd>{remarquable.passages} fois, du {date(remarquable.premier)} au {date(remarquable.date)}</dd></>
+          ) : (
+            <><dt>Vu le</dt><dd>{date(b.date)}</dd></>
+          )}
+        </dl>
+        {sujet && (
+          <div className="fiche-stats-liens">
+            <button type="button" className="stats-lien" onClick={() => surChoisir({ genre: "sujet", code: sujet })}>En savoir plus : {b.type}</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const nom = fiche?.nom ?? (choix.genre === "modele" ? nomModele(choix.code) : choix.genre === "compagnie" ? nomCompagnie(choix.code) : SUJETS_WIKI[choix.code]?.nom ?? choix.code);
   const wiki = fiche?.wiki ?? null;
   return (
     <div className="fiche-stats">
       {retour}
       <h3 className="fiche-stats-titre">{nom}</h3>
-      <p className="autour-note">{choix.genre === "modele" ? `Modèle ${choix.code}` : `Compagnie ${choix.code}`}</p>
+      {choix.genre !== "sujet" && <p className="autour-note">{choix.genre === "modele" ? `Modèle ${choix.code}` : `Compagnie ${choix.code}`}</p>}
       {etat === "chargement" && <p className="autour-note">Chargement de la fiche…</p>}
       {etat === "erreur" && <p className="autour-note">Fiche indisponible pour le moment.</p>}
       {wiki?.photo && (

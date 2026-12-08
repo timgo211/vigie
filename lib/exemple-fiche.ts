@@ -1,9 +1,10 @@
 // Fiches d'exemple pour le mode démo (sans réseau) : /api/fiche.
 import type { FicheStats } from "./fiche-stats.ts";
+import { SUJETS_WIKI } from "./fiche-stats.ts";
 import { NOMS_COMPAGNIES, NOMS_TYPES_AVION } from "./filtres.ts";
 
 export function ficheExemple(genre: FicheStats["genre"], code: string): FicheStats {
-  const nom = genre === "modele" ? NOMS_TYPES_AVION[code] ?? code : NOMS_COMPAGNIES[code] ?? code;
+  const nom = genre === "sujet" ? SUJETS_WIKI[code]?.nom ?? code : genre === "modele" ? NOMS_TYPES_AVION[code] ?? code : NOMS_COMPAGNIES[code] ?? code;
   return {
     genre, code, nom,
     ...(genre === "compagnie" ? { pays: "France", iata: code.slice(0, 2), indicatifRadio: "EXEMPLE" } : {}),

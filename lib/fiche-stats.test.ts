@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adresseWiki, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki } from "./fiche-stats.ts";
+import { adresseWiki, cleSujet, codeValide, completerPhoto, convertirCompagnie, convertirWiki, recherchesWiki, SUJETS_WIKI } from "./fiche-stats.ts";
+import { typeDeNavire } from "./bateaux.ts";
 
 // Réponse de l'API Wikipédia (formatversion=2), raccourcie.
 const reponseWiki = {
@@ -71,4 +72,27 @@ test("completerPhoto : image de l'article anglais quand le français n'en a pas"
   assert.equal(completerPhoto(fr, null), fr);
   const avecPhoto = { ...fr, photo: "https://upload.wikimedia.org/y.jpg" };
   assert.equal(completerPhoto(avecPhoto, en), avecPhoto, "on garde la photo française");
+});
+
+test("sujets : types de bateaux, genres de trains, transports urbains et satellites", () => {
+  assert.equal(cleSujet("navire", "Cargo"), "navire-cargo");
+  assert.equal(cleSujet("navire", "Autre"), null);
+  assert.equal(cleSujet("train", "Train de nuit"), "train-nuit");
+  assert.equal(cleSujet("urbain", "Tram"), "urbain-tram");
+  assert.equal(cleSujet("satellite", 25544), "satellite-25544");
+  assert.equal(cleSujet("satellite", 1), null);
+  // Tous les types de navires affichés (sauf « Autre ») ont une fiche.
+  for (let code = 1; code < 100; code++) {
+    const t = typeDeNavire(code);
+    if (t && t !== "Autre") assert.ok(cleSujet("navire", t), `type ${t} sans fiche`);
+  }
+  // Liste fermée : on ne cherche rien d'autre sur Wikipédia.
+  assert.ok(codeValide("sujet", "navire-cargo"));
+  assert.ok(!codeValide("sujet", "Tour Eiffel"));
+  assert.ok(!codeValide("sujet", "constructor"));
+  const recherches = recherchesWiki("sujet", "satellite-25544");
+  assert.deepEqual(recherches[0], { langue: "fr", demande: { titre: "Station spatiale internationale" } });
+  assert.deepEqual(recherches[2], { langue: "en", demande: { titre: "International Space Station" } });
+  assert.deepEqual(recherchesWiki("sujet", "inconnu"), []);
+  assert.ok(Object.keys(SUJETS_WIKI).every((k) => /^[a-z0-9-]+$/.test(k)), "clés en minuscules");
 });
