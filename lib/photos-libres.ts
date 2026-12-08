@@ -147,20 +147,28 @@ export const TRAINS_CONNUS: { cle: string; motif: RegExp; nom: string; fr: strin
   { cle: "s-bahn", motif: /\bS-?Bahn\b|^S\s?\d{1,2}$/i, nom: "S-Bahn", fr: "S-Bahn", en: "S-Bahn" },
 ];
 
-/** Le sujet de la photo d'un train : un service connu, sinon son genre (« Grande vitesse »…), sinon null. */
-export function sujetTrain(nom: string, genre: string, operateur?: string | null): { cle: string; nom: string; fr: string; en: string } | null {
+type SujetTrain = { cle: string; nom: string; fr: string; en: string };
+
+/**
+ * Les sujets à essayer pour la photo d'un train, dans l'ordre : le service connu (TGV inOui…),
+ * puis son genre (« Grande vitesse »…), si l'article du service n'a pas de vraie photo.
+ */
+export function sujetsTrain(nom: string, genre: string, operateur?: string | null): SujetTrain[] {
+  const sujets: SujetTrain[] = [];
+  const garder = (t: SujetTrain) => sujets.push({ cle: t.cle, nom: t.nom, fr: t.fr, en: t.en });
   // « IC 3301 » de la SNCF = Intercités (ailleurs, IC est trop vague : on passe au genre).
-  if (/^IC\s?\d/.test(nom.trim()) && /SNCF/i.test(operateur ?? "")) {
-    const ic = TRAINS_CONNUS.find((t) => t.cle === "intercites")!;
-    return { cle: ic.cle, nom: ic.nom, fr: ic.fr, en: ic.en };
-  }
-  const connu = TRAINS_CONNUS.find((t) => t.motif.test(nom.trim()))
-    ?? TRAINS_CONNUS.find((t) => !!operateur && t.motif.test(operateur));
-  if (connu) return { cle: connu.cle, nom: connu.nom, fr: connu.fr, en: connu.en };
+  const connu = /^IC\s?\d/.test(nom.trim()) && /SNCF/i.test(operateur ?? "")
+    ? TRAINS_CONNUS.find((t) => t.cle === "intercites")
+    : TRAINS_CONNUS.find((t) => t.motif.test(nom.trim())) ?? TRAINS_CONNUS.find((t) => !!operateur && t.motif.test(operateur));
+  if (connu) garder(connu);
   const cle = cleSujet("train", genre) ?? cleSujet("urbain", genre);
-  if (!cle) return null;
-  const s = SUJETS_WIKI[cle];
-  return { cle, nom: s.nom, fr: s.fr, en: s.en };
+  if (cle) garder({ cle, ...SUJETS_WIKI[cle] });
+  return sujets;
+}
+
+/** Le premier sujet de la photo d'un train (voir sujetsTrain), ou null. */
+export function sujetTrain(nom: string, genre: string, operateur?: string | null): SujetTrain | null {
+  return sujetsTrain(nom, genre, operateur)[0] ?? null;
 }
 
 /** L'image libre principale d'un article Wikipédia (nom du fichier sur Commons). */
