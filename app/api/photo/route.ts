@@ -5,7 +5,7 @@
 import { NextResponse } from "next/server";
 import {
   adresseCategorieCommons, adresseEntiteWikidata, adresseFichierCommons, adresseImageArticle, adresseWikidataNavire,
-  convertirCommons, convertirEntiteWikidata, convertirImageArticle, convertirRechercheWikidata, imoValide, sujetTrain,
+  convertirCommons, convertirEntiteWikidata, convertirImageArticle, convertirRechercheWikidata, imoValide, sujetsTrain,
   type PhotoLibre,
 } from "@/lib/photos-libres.ts";
 import { limiter } from "@/lib/securite.ts";
@@ -50,12 +50,15 @@ async function photoBateau(mmsi: number, imo: number | null): Promise<PhotoLibre
   return null;
 }
 
-async function photoTrain(sujet: NonNullable<ReturnType<typeof sujetTrain>>): Promise<PhotoLibre | null> {
-  for (const [langue, titre] of [["fr", sujet.fr], ["en", sujet.en]] as const) {
-    const fichier = convertirImageArticle(await lireJSON(adresseImageArticle(langue, titre)));
-    if (!fichier) continue;
-    const photo = convertirCommons(await lireJSON(adresseFichierCommons(fichier)), sujet.nom);
-    if (photo) return photo;
+async function photoTrain(sujets: ReturnType<typeof sujetsTrain>): Promise<PhotoLibre | null> {
+  // Le service d'abord (TGV inOui…), puis le genre si son article n'a pas de vraie photo (carte, logo).
+  for (const sujet of sujets) {
+    for (const [langue, titre] of [["fr", sujet.fr], ["en", sujet.en]] as const) {
+      const fichier = convertirImageArticle(await lireJSON(adresseImageArticle(langue, titre)));
+      if (!fichier) continue;
+      const photo = convertirCommons(await lireJSON(adresseFichierCommons(fichier)), sujet.nom);
+      if (photo) return photo;
+    }
   }
   return null;
 }
@@ -78,10 +81,10 @@ export async function GET(requete: Request) {
     cle = `bateau/${mmsi}/${imo ?? ""}`;
     chercher = () => photoBateau(mmsi, imo);
   } else if (type === "train") {
-    const sujet = sujetTrain((params.get("nom") ?? "").slice(0, 80), (params.get("genre") ?? "").slice(0, 40), (params.get("operateur") ?? "").slice(0, 80));
-    if (!sujet) return NextResponse.json({ photo: null });
-    cle = `train/${sujet.cle}`;
-    chercher = () => photoTrain(sujet);
+    const sujets = sujetsTrain((params.get("nom") ?? "").slice(0, 80), (params.get("genre") ?? "").slice(0, 40), (params.get("operateur") ?? "").slice(0, 80));
+    if (sujets.length === 0) return NextResponse.json({ photo: null });
+    cle = `train/${sujets.map((s) => s.cle).join("/")}`;
+    chercher = () => photoTrain(sujets);
   } else {
     return NextResponse.json({ erreur: "Paramètres invalides." }, { status: 400 });
   }

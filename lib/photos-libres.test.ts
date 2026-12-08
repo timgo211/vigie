@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   adresseCategorieCommons, convertirCommons, convertirEntiteWikidata, convertirImageArticle, convertirRechercheWikidata,
-  imoValide, sujetTrain, texteBrut,
+  imoValide, sujetTrain, sujetsTrain, texteBrut,
 } from "./photos-libres.ts";
 
 test("numéro IMO : la clé de contrôle est vérifiée", () => {
@@ -63,4 +63,9 @@ test("train : le nom donne le service, sinon le genre", () => {
 test("image d'un article Wikipédia", () => {
   assert.equal(convertirImageArticle({ query: { pages: [{ title: "TGV", pageimage: "TGV_Duplex.jpg" }] } }), "TGV_Duplex.jpg");
   assert.equal(convertirImageArticle({ query: { pages: [{ title: "X", missing: true }] } }), null);
+});
+
+test("train : le genre sert de secours après le service", () => {
+  assert.deepEqual(sujetsTrain("TER 3105", "Régional").map((s) => s.cle), ["ter", "train-regional"]);
+  assert.deepEqual(sujetsTrain("38", "Bus").map((s) => s.cle), ["urbain-bus"]);
 });
