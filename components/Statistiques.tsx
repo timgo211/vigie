@@ -3,11 +3,12 @@
 // avions, bateaux, trains, bus/trams/métros et satellites (prochains passages au-dessus de toi).
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  lesPlusFrequents, listeBateauxRemarquables, listeRares, RAYON_STATS_KM, statsVides,
-  type AppareilVu, type BateauVu, type Record_, type Stats,
+  lesPlusFrequents, listeBateauxRemarquables, listeRares, listeTrainsRares, RAYON_STATS_KM, statsVides,
+  type AppareilVu, type BateauVu, type Record_, type Stats, type TrainRare, type TrainVu,
 } from "@/lib/stats.ts";
 import { codeCompagnie } from "@/lib/filtres.ts";
-import { cleSujet } from "@/lib/fiche-stats.ts";
+import { cleSujet, serviceTrain, TRAINS_CONNUS } from "@/lib/fiche-stats.ts";
+import { nomPavillon } from "@/lib/pavillons.ts";
 import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import type { Point } from "@/lib/distance.ts";
 import type { Passage } from "@/lib/passages.ts";
@@ -208,7 +209,7 @@ function OngletBateaux({ stats, setChoix, sujet }: { stats: Stats; setChoix: (c:
         {r.plusProche && (<><dt>Le plus proche</dt><dd>{nomRecord(r.plusProche)} · {km(r.plusProche.valeur)}</dd></>)}
       </dl>
       {!r.plusProche && <p className="autour-note">Pas encore de bateau : il faut être à moins de {RAYON_STATS_KM} km d&apos;une côte, d&apos;un fleuve ou d&apos;un lac suivi.</p>}
-      <h3 className="fiche-sous-titre">Bateaux remarquables</h3>
+      <h3 className="fiche-sous-titre">Bateaux rares</h3>
       {remarquables.length > 0 ? (
         <ul className="stats-liste stats-rares">
           {remarquables.map((b) => (
@@ -233,8 +234,60 @@ function OngletBateaux({ stats, setChoix, sujet }: { stats: Stats; setChoix: (c:
           </ul>
         </>
       )}
+      <Classement titre="Pavillons les plus vus" comptes={stats.bateauxPavillons} libelle={nomPavillon} />
       <Classement titre="Types les plus vus" comptes={stats.bateauxTypes} surToucher={(t) => sujet(cleSujet("navire", t))} />
       {derniers.length > 0 && <p className="autour-note">Touche un bateau ou un type pour voir sa fiche.</p>}
+    </>
+  );
+}
+
+/** La fiche d'un train : son service s'il est connu (TGV inOui, Eurostar…), sinon son genre. */
+const sujetDuTrain = (sujet: Sujet, nom: string, genre: string, urbain = false) => {
+  const service = urbain ? null : serviceTrain(nom);
+  return sujet((service && cleSujet("service", service.cle)) || cleSujet(urbain ? "urbain" : "train", genre));
+};
+
+/** Liste de trains ou de lignes rares. */
+function ListeRares({ titre, liste, vide, action }: { titre: string; liste: TrainRare[]; vide: string; action: (t: TrainRare) => (() => void) | null }) {
+  return (
+    <>
+      <h3 className="fiche-sous-titre">{titre}</h3>
+      {liste.length > 0 ? (
+        <ul className="stats-liste stats-rares">
+          {liste.map((t) => {
+            const a = action(t);
+            const texte = `${t.emoji} ${t.raison} · ${t.nom}`;
+            return (
+              <li key={t.nom}>
+                {a ? <button type="button" className="stats-lien" onClick={a}>{texte}</button> : texte}
+                <span className="historique-date"> {t.passages > 1 ? `${t.passages} fois, ` : ""}le {jour(t.date)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="autour-note">{vide}</p>}
+    </>
+  );
+}
+
+/** Derniers passages de trains ou de bus/trams. */
+function ListeDerniers({ liste, action }: { liste: TrainVu[]; action: (t: TrainVu) => (() => void) | null }) {
+  if (liste.length === 0) return null;
+  return (
+    <>
+      <h3 className="fiche-sous-titre">Derniers passages</h3>
+      <ul className="stats-liste stats-rares">
+        {liste.map((t) => {
+          const a = action(t);
+          const texte = `${t.nom} · ${t.depuis} → ${t.vers}`;
+          return (
+            <li key={t.id}>
+              {a ? <button type="button" className="stats-lien" onClick={a}>{texte}</button> : texte}
+              <span className="historique-date"> {t.retardMin > 0 ? `+${t.retardMin} min, ` : ""}le {jour(t.date)}</span>
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }
@@ -243,9 +296,10 @@ function OngletTrains({ stats, sujet }: { stats: Stats; sujet: Sujet }) {
   const r = stats.recordsTrains ?? {};
   const derniers = stats.trainsDerniers ?? [];
   const nomRecord = (rec: Record_) => {
-    const action = rec.genre ? sujet(cleSujet("train", rec.genre)) : null;
+    const action = sujetDuTrain(sujet, rec.nom, rec.genre ?? "");
     return action ? <button type="button" className="stats-lien" onClick={action}>{rec.nom}</button> : rec.nom;
   };
+  const nomService = (cle: string) => TRAINS_CONNUS.find((t) => t.cle === cle)?.nom ?? cle;
   return (
     <>
       <div className="stats-chiffres"><div><strong>{stats.trains}</strong><span>trains passés</span></div></div>
@@ -256,39 +310,45 @@ function OngletTrains({ stats, sujet }: { stats: Stats; sujet: Sujet }) {
         {r.plusProche && (<><dt>Le plus proche</dt><dd>{nomRecord(r.plusProche)} · {km(r.plusProche.valeur)}</dd></>)}
       </dl>
       {!r.plusProche && !r.plusRapide && !r.plusEnRetard && <p className="autour-note">Pas encore de train : laisse Vigie ouvert avec les trains affichés.</p>}
-      {derniers.length > 0 && (
-        <>
-          <h3 className="fiche-sous-titre">Derniers passages</h3>
-          <ul className="stats-liste stats-rares">
-            {derniers.map((t) => {
-              const action = sujet(cleSujet("train", t.genre));
-              const texte = `${t.nom} · ${t.depuis} → ${t.vers}`;
-              return (
-                <li key={t.id}>
-                  {action ? <button type="button" className="stats-lien" onClick={action}>{texte}</button> : texte}
-                  <span className="historique-date"> {t.retardMin > 0 ? `+${t.retardMin} min, ` : ""}le {jour(t.date)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+      <ListeRares
+        titre="Trains rares" liste={listeTrainsRares(stats.trainsRares)}
+        vide="Aucun pour l'instant. Les trains de nuit, Eurostar, ICE, Lyria, Frecciarossa ou AVE qui passent près de toi s'afficheront ici."
+        action={(t) => sujetDuTrain(sujet, t.nom, t.genre)}
+      />
+      <ListeDerniers liste={derniers} action={(t) => sujetDuTrain(sujet, t.nom, t.genre)} />
+      <Classement titre="Services les plus vus" comptes={stats.trainsServices} libelle={nomService} surToucher={(c) => sujet(cleSujet("service", c))} />
       <Classement titre="Genres les plus vus" comptes={stats.trainsGenres} surToucher={(g) => sujet(cleSujet("train", g))} />
-      {derniers.length > 0 && <p className="autour-note">Touche un train ou un genre pour en savoir plus (Wikipédia).</p>}
+      {derniers.length > 0 && <p className="autour-note">Touche un train, un service ou un genre pour voir sa fiche.</p>}
     </>
   );
 }
 
 function OngletUrbains({ stats, sujet }: { stats: Stats; sujet: Sujet }) {
+  const r = stats.recordsUrbains ?? {};
   const vide = !stats.urbains;
+  const nomRecord = (rec: Record_) => {
+    const action = sujet(cleSujet("urbain", rec.genre ?? ""));
+    return action ? <button type="button" className="stats-lien" onClick={action}>{rec.nom}</button> : rec.nom;
+  };
   return (
     <>
       <div className="stats-chiffres"><div><strong>{stats.urbains ?? 0}</strong><span>bus, trams et métros passés</span></div></div>
+      <h3 className="fiche-sous-titre">Records</h3>
+      <dl className="stats-records">
+        {r.plusRapide && (<><dt>Le plus rapide</dt><dd>{nomRecord(r.plusRapide)} · {r.plusRapide.valeur} km/h (moyenne estimée)</dd></>)}
+        {r.plusProche && (<><dt>Le plus proche</dt><dd>{nomRecord(r.plusProche)} · {km(r.plusProche.valeur)}</dd></>)}
+      </dl>
       {vide && <p className="autour-note">Rien pour l&apos;instant : affiche les bus, trams et métros sur la carte (filtres) et laisse Vigie ouvert.</p>}
-      <Classement titre="Par type" comptes={stats.urbainsGenres} surToucher={(g) => sujet(cleSujet("urbain", g))} />
+      <ListeRares
+        titre="Lignes rares" liste={listeTrainsRares(stats.urbainsRares)}
+        vide="Aucune pour l'instant. Les funiculaires, téléphériques, navettes fluviales et bus de nuit s'afficheront ici."
+        action={(t) => sujet(cleSujet("urbain", t.genre))}
+      />
+      <ListeDerniers liste={stats.urbainsDerniers ?? []} action={(t) => sujet(cleSujet("urbain", t.genre))} />
+      <Classement titre="Réseaux les plus vus (GPS en direct)" comptes={stats.urbainsReseaux} />
+      <Classement titre="Types les plus vus" comptes={stats.urbainsGenres} surToucher={(g) => sujet(cleSujet("urbain", g))} />
       <Classement titre="Lignes les plus vues" comptes={stats.urbainsLignes} />
-      <Classement titre="Réseaux suivis en direct (GPS)" comptes={stats.urbainsReseaux} />
-      {!vide && <p className="autour-note">Touche un type pour en savoir plus (Wikipédia).</p>}
+      {!vide && <p className="autour-note">Touche une ligne ou un type pour voir sa fiche.</p>}
     </>
   );
 }
@@ -321,6 +381,7 @@ function OngletSatellites({ position, sujet }: { position: Point | null; sujet: 
   if (!liste) return <p className="autour-note">Calcul des prochains passages…</p>;
   const visibles = liste.filter((p) => p.visible);
   const plusHaut = [...liste].sort((a, b) => b.hauteurMax - a.hauteurMax)[0];
+  const plusLong = [...liste].sort((a, b) => (b.fin - b.debut) - (a.fin - a.debut))[0];
   const parSatellite: Record<string, number> = {};
   for (const p of liste) parSatellite[p.nom] = (parSatellite[p.nom] ?? 0) + 1;
   const idDe = (nom: string) => liste.find((p) => p.nom === nom)?.id;
@@ -332,10 +393,17 @@ function OngletSatellites({ position, sujet }: { position: Point | null; sujet: 
         <div><strong>{visibles.length}</strong><span>visibles à l&apos;œil nu</span></div>
       </div>
       {plusHaut && (
-        <dl className="stats-records">
-          <dt>Le plus haut</dt>
-          <dd>{plusHaut.nom} · {Math.round(plusHaut.hauteurMax)}° le {heure(plusHaut.heureMax)}</dd>
-        </dl>
+        <>
+          <h3 className="fiche-sous-titre">Records</h3>
+          <dl className="stats-records">
+            <dt>Le prochain</dt>
+            <dd>{liste[0].nom} · {heure(liste[0].debut)}</dd>
+            <dt>Le plus haut</dt>
+            <dd>{plusHaut.nom} · {Math.round(plusHaut.hauteurMax)}° le {heure(plusHaut.heureMax)}</dd>
+            <dt>Le plus long</dt>
+            <dd>{plusLong.nom} · {Math.round((plusLong.fin - plusLong.debut) / 60_000)} min le {heure(plusLong.debut)}</dd>
+          </dl>
+        </>
       )}
       <h3 className="fiche-sous-titre">Visibles à l&apos;œil nu</h3>
       {visibles.length > 0 ? (

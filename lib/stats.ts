@@ -6,6 +6,8 @@ import type { Train } from "./trains-monde.ts";
 import { distanceKm, type Point } from "./distance.ts";
 import { codeCompagnie } from "./filtres.ts";
 import { volSpecial } from "./vols-speciaux.ts";
+import { serviceTrain } from "./fiche-stats.ts";
+import { pavillonDuMmsi } from "./pavillons.ts";
 
 /** Un record : la valeur, ce qui l'a fait (son code hex pour un avion, son MMSI pour un bateau) et quand. */
 export type Record_ = { valeur: number; nom: string; date: number; hex?: string; mmsi?: number; genre?: string };
@@ -41,6 +43,28 @@ export type BateauRemarquable = BateauVu & { passages: number; premier: number }
 /** Un train vu près de chez toi (son identifiant change chaque jour : on garde de quoi l'afficher). */
 export type TrainVu = { id: string; nom: string; genre: string; depuis: string; vers: string; retardMin: number; date: number };
 
+/** Un train ou une ligne rare (train de nuit, Eurostar, téléphérique…), avec son nombre de passages. */
+export type TrainRare = TrainVu & { raison: string; emoji: string; passages: number; premier: number };
+
+/** Services de trains rares (internationaux ou à l'étranger), d'après le nom (voir TRAINS_CONNUS). */
+const SERVICES_RARES = new Set(["eurostar", "lyria", "ice", "railjet", "nightjet", "frecciarossa", "italo", "iryo", "avlo", "ave", "alvia", "x2000", "shinkansen", "acela", "eurocity"]);
+/** Transports urbains rares près de chez soi. */
+const URBAINS_RARES: Record<string, string> = { Funiculaire: "🚞", "Téléphérique": "🚡", "Navette fluviale": "⛴️" };
+
+/** Pourquoi ce train est rare (avec un emoji), ou null. */
+export function trainRare(t: { nom: string; genre: string; urbain?: boolean }): { raison: string; emoji: string } | null {
+  if (t.urbain) {
+    if (URBAINS_RARES[t.genre]) return { raison: t.genre, emoji: URBAINS_RARES[t.genre] };
+    // Bus de nuit : Noctilien N01, N140…
+    if (/^(Bus\s+)?N\d{1,3}$/i.test(t.nom.trim())) return { raison: "Bus de nuit", emoji: "🌙" };
+    return null;
+  }
+  if (t.genre === "Train de nuit") return { raison: "Train de nuit", emoji: "🌙" };
+  const service = serviceTrain(t.nom);
+  if (service && SERVICES_RARES.has(service.cle)) return { raison: service.nom, emoji: "🌍" };
+  return null;
+}
+
 /** Les types de bateaux qu'on met de côté (rares près de chez soi). */
 export const TYPES_REMARQUABLES = new Set(["Militaire", "Police", "Sauvetage", "Grande vitesse", "Pilote"]);
 
@@ -69,6 +93,12 @@ export type Stats = {
   bateauxDerniers?: BateauVu[];
   bateauxRemarquables?: Record<string, BateauRemarquable>;
   recordsBateaux?: { plusRapide?: Record_; plusProche?: Record_ };
+  /** Nombre de bateaux par pavillon (code pays d'après le MMSI). */
+  bateauxPavillons?: Record<string, number>;
+  /** Nombre de trains par service connu (inoui, ter, ouigo…, voir TRAINS_CONNUS). */
+  trainsServices?: Record<string, number>;
+  /** Trains rares, par nom (le numéro du train). */
+  trainsRares?: Record<string, TrainRare>;
   /** Nombre de trains par genre (Grande vitesse, Régional…). */
   trainsGenres?: Record<string, number>;
   trainsDerniers?: TrainVu[];
@@ -77,6 +107,9 @@ export type Stats = {
   urbainsGenres?: Record<string, number>;
   urbainsLignes?: Record<string, number>;
   urbainsReseaux?: Record<string, number>;
+  urbainsDerniers?: TrainVu[];
+  urbainsRares?: Record<string, TrainRare>;
+  recordsUrbains?: { plusRapide?: Record_; plusProche?: Record_ };
 };
 
 /** Rayon compté comme "près de chez toi", en km. */
@@ -99,6 +132,7 @@ export function statsVides(maintenant = Date.now()): Stats {
     depuis: maintenant, vus: {}, avions: 0, bateaux: 0, trains: 0, compagnies: {}, types: {}, records: {}, rares: {}, derniers: [],
     urbains: 0, bateauxTypes: {}, bateauxDerniers: [], bateauxRemarquables: {}, recordsBateaux: {},
     trainsGenres: {}, trainsDerniers: [], recordsTrains: {}, urbainsGenres: {}, urbainsLignes: {}, urbainsReseaux: {},
+    bateauxPavillons: {}, trainsServices: {}, trainsRares: {}, urbainsDerniers: [], urbainsRares: {}, recordsUrbains: {},
   };
 }
 
@@ -129,6 +163,16 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
     bateauxRemarquables: { ...(stats.bateauxRemarquables ?? {}) }, recordsBateaux: { ...(stats.recordsBateaux ?? {}) },
     trainsGenres: { ...(stats.trainsGenres ?? {}) }, trainsDerniers: [...(stats.trainsDerniers ?? [])], recordsTrains: { ...(stats.recordsTrains ?? {}) },
     urbainsGenres: { ...(stats.urbainsGenres ?? {}) }, urbainsLignes: { ...(stats.urbainsLignes ?? {}) }, urbainsReseaux: { ...(stats.urbainsReseaux ?? {}) },
+    bateauxPavillons: { ...(stats.bateauxPavillons ?? {}) }, trainsServices: { ...(stats.trainsServices ?? {}) },
+    trainsRares: { ...(stats.trainsRares ?? {}) }, urbainsDerniers: [...(stats.urbainsDerniers ?? [])],
+    urbainsRares: { ...(stats.urbainsRares ?? {}) }, recordsUrbains: { ...(stats.recordsUrbains ?? {}) },
+  };
+  /** Note un train ou une ligne rare (et compte ses passages). */
+  const noterRare = (liste: Record<string, TrainRare>, vu: TrainVu, t: { nom: string; genre: string; urbain?: boolean }) => {
+    const rare = trainRare(t);
+    if (!rare) return;
+    const avant = liste[vu.nom];
+    liste[vu.nom] = { ...vu, ...rare, passages: (avant?.passages ?? 0) + 1, premier: avant?.premier ?? maintenant };
   };
   const rares = s.rares!;
   let change = false;
@@ -172,6 +216,8 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
       s.bateaux++;
       const vu: BateauVu = { mmsi: b.mmsi, nom, type: b.type, date: maintenant };
       if (b.type) ajouter(s.bateauxTypes!, b.type);
+      const pavillon = pavillonDuMmsi(b.mmsi);
+      if (pavillon) ajouter(s.bateauxPavillons!, pavillon);
       s.bateauxDerniers = [vu, ...s.bateauxDerniers!.filter((x) => x.mmsi !== b.mmsi)].slice(0, DERNIERS_MAX);
       if (b.type && TYPES_REMARQUABLES.has(b.type)) {
         const avant = s.bateauxRemarquables![b.mmsi];
@@ -182,26 +228,34 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
     rb.plusProche = battre(rb.plusProche, Math.round(d * 10) / 10, nom, maintenant, false, undefined, { mmsi: b.mmsi });
   }
   const rt = s.recordsTrains!;
+  const ru = s.recordsUrbains!;
   for (const t of trains) {
     const d = distanceKm(ici, t);
     if (d > RAYON_STATS_KM) continue;
     change = true;
+    const vu: TrainVu = { id: t.id, nom: t.nom, genre: t.genre, depuis: t.depuis, vers: t.vers, retardMin: t.retardMin, date: maintenant };
+    const plus = { genre: t.genre };
     if (t.urbain) {
       if (nouveau(`u-${t.id}`)) {
         s.urbains!++;
         ajouter(s.urbainsGenres!, t.genre);
         if (t.nom && t.nom !== t.genre) ajouter(s.urbainsLignes!, t.nom);
         if (t.gps) ajouter(s.urbainsReseaux!, t.gps);
+        s.urbainsDerniers = [vu, ...s.urbainsDerniers!.filter((x) => x.id !== t.id)].slice(0, DERNIERS_MAX);
+        noterRare(s.urbainsRares!, vu, t);
       }
+      if (typeof t.vitesseKmh === "number") ru.plusRapide = battre(ru.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
+      ru.plusProche = battre(ru.plusProche, Math.round(d * 10) / 10, t.nom, maintenant, false, undefined, plus);
       continue;
     }
     if (nouveau(`t-${t.id}`)) {
       s.trains++;
       ajouter(s.trainsGenres!, t.genre);
-      const vu: TrainVu = { id: t.id, nom: t.nom, genre: t.genre, depuis: t.depuis, vers: t.vers, retardMin: t.retardMin, date: maintenant };
+      const service = serviceTrain(t.nom);
+      if (service) ajouter(s.trainsServices!, service.cle);
+      noterRare(s.trainsRares!, vu, t);
       s.trainsDerniers = [vu, ...s.trainsDerniers!.filter((x) => x.id !== t.id)].slice(0, DERNIERS_MAX);
     }
-    const plus = { genre: t.genre };
     if (typeof t.vitesseKmh === "number") rt.plusRapide = battre(rt.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
     if (t.tempsReel && t.retardMin > 0) rt.plusEnRetard = battre(rt.plusEnRetard, t.retardMin, t.nom, maintenant, true, undefined, plus);
     rt.plusProche = battre(rt.plusProche, Math.round(d * 10) / 10, t.nom, maintenant, false, undefined, plus);
@@ -218,6 +272,10 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
     for (const r of remarquables.sort((x, y) => x.date - y.date).slice(0, remarquables.length - RARES_MAX)) delete s.bateauxRemarquables![r.mmsi];
   }
   garderLesPlusVus(s.urbainsLignes!, LIGNES_MAX);
+  for (const liste of [s.trainsRares!, s.urbainsRares!]) {
+    const tous = Object.values(liste);
+    if (tous.length > RARES_MAX) for (const r of tous.sort((x, y) => x.date - y.date).slice(0, tous.length - RARES_MAX)) delete liste[r.nom];
+  }
   const ids = Object.keys(s.vus);
   if (ids.length > VUS_MAX) {
     for (const [id] of Object.entries(s.vus).sort((x, y) => x[1] - y[1]).slice(0, ids.length - VUS_MAX)) delete s.vus[id];
@@ -233,6 +291,11 @@ export function lesPlusFrequents(comptes: Record<string, number>, n = 5): [strin
 /** Les bateaux remarquables, du plus récemment vu au plus ancien. */
 export function listeBateauxRemarquables(stats: Stats): BateauRemarquable[] {
   return Object.values(stats.bateauxRemarquables ?? {}).sort((a, b) => b.date - a.date);
+}
+
+/** Trains ou lignes rares, du plus récemment vu au plus ancien. */
+export function listeTrainsRares(liste: Record<string, TrainRare> | undefined): TrainRare[] {
+  return Object.values(liste ?? {}).sort((a, b) => b.date - a.date);
 }
 
 /** Les appareils rares, du plus récemment vu au plus ancien. */
