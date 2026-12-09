@@ -59,3 +59,16 @@ test("messagesAlerte : un vol spécial a sa propre alerte, même en « spéciaux
   assert.equal(seuls.length, 1);
   assert.match(seuls[0].titre, /✨/);
 });
+
+test("appareilRemarquable : Beluga, A340, MD-11, ancien, marqué intéressant, ordinaire", async () => {
+  const { appareilRemarquable } = await import("./vols-speciaux.ts");
+  assert.equal(appareilRemarquable({ type: "A337", indicatif: "BGA114" })?.nom, "Airbus Beluga");
+  assert.equal(appareilRemarquable({ type: "A346", indicatif: "DLH123" })?.nom, "Airbus A340");
+  assert.equal(appareilRemarquable({ type: "MD11", indicatif: "" })?.nom, "McDonnell Douglas MD-11");
+  assert.match(appareilRemarquable({ type: "DC6", indicatif: "" })!.nom, /historique/);
+  assert.equal(appareilRemarquable({ type: "C30J", indicatif: "", plus: { militaire: true } })?.nom, "Avion militaire");
+  assert.equal(appareilRemarquable({ type: "GLF6", indicatif: "", plus: { interessant: true } })?.nom, "Appareil remarquable");
+  assert.equal(appareilRemarquable({ type: "A320", indicatif: "EZY12" }), null);
+  // Pas d'alerte pour ces appareils remarquables : seuls les vols spéciaux en ont.
+  assert.equal(volSpecial({ type: "A346", indicatif: "DLH123" }), null);
+});

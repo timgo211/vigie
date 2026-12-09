@@ -40,3 +40,51 @@ export function volSpecial(a: Pick<Avion, "type" | "indicatif"> & { plus?: { mil
   if (a.plus?.militaire) return { emoji: "🎖", nom: "Avion militaire" };
   return null;
 }
+
+/**
+ * Appareils remarquables, pour la section « Appareils rares » des Stats seulement
+ * (pas d'alerte : ils sont plus fréquents que les vols spéciaux). Codes de type OACI exacts.
+ */
+const REMARQUABLES: [RegExp, VolSpecial][] = [
+  // Gros porteurs et cargos devenus rares
+  [/^BLCF$/, { emoji: "🐋", nom: "Boeing Dreamlifter" }],
+  [/^A34[2356]$/, { emoji: "🐘", nom: "Airbus A340" }],
+  [/^MD11$/, { emoji: "📦", nom: "McDonnell Douglas MD-11" }],
+  [/^DC10$/, { emoji: "📦", nom: "McDonnell Douglas DC-10" }],
+  [/^L101$/, { emoji: "🕰", nom: "Lockheed TriStar" }],
+  [/^(A30B|A306|A310)$/, { emoji: "📦", nom: "Airbus A300 / A310" }],
+  [/^B779$/, { emoji: "🆕", nom: "Boeing 777-9" }],
+  // Avions de ligne rares ou anciens
+  [/^A318$/, { emoji: "🐣", nom: "Airbus A318 (le plus petit Airbus)" }],
+  [/^B75[23]$/, { emoji: "✏️", nom: "Boeing 757" }],
+  [/^B712$/, { emoji: "✈️", nom: "Boeing 717" }],
+  [/^(MD8[1-8]|MD90)$/, { emoji: "🕰", nom: "McDonnell Douglas MD-80 / MD-90" }],
+  [/^(B72[12]|B73[12])$/, { emoji: "🕰", nom: "Ancien Boeing 727 / 737" }],
+  [/^(F28|F50|F70|F100)$/, { emoji: "🇳🇱", nom: "Fokker" }],
+  [/^(B46[123]|RJ70|RJ85|RJ1H)$/, { emoji: "🇬🇧", nom: "BAe 146 / Avro RJ" }],
+  [/^(C919|AJ27)$/, { emoji: "🇨🇳", nom: "Avion de ligne chinois (Comac)" }],
+  [/^SU95$/, { emoji: "🇷🇺", nom: "Sukhoi Superjet" }],
+  [/^(T134|T154|T204|IL18|IL62|IL96|YK40|YK42)$/, { emoji: "🇷🇺", nom: "Avion de ligne russe ou soviétique" }],
+  [/^(AN2|AN12|AN26|AN30|AN32|AN72|AN74)$/, { emoji: "🦣", nom: "Antonov" }],
+  // Hélicoptères lourds
+  [/^(MI26|H47|S64)$/, { emoji: "🚁", nom: "Hélicoptère lourd (Mi-26, Chinook, Skycrane)" }],
+  // Avions historiques
+  [/^(CONI|DC4|DC6|DC7|B17|B25|CAT|HURI|T6|C160|S210|N262|L188)$/, { emoji: "🕰", nom: "Avion historique" }],
+];
+
+/**
+ * Cet appareil mérite-t-il une place dans les « Appareils rares » des Stats ?
+ * Les vols spéciaux d'abord, puis les appareils remarquables, les militaires,
+ * et enfin ceux que la base ADS-B marque comme intéressants.
+ */
+export function appareilRemarquable(
+  a: Pick<Avion, "type" | "indicatif"> & { plus?: { militaire?: boolean; interessant?: boolean } },
+): VolSpecial | null {
+  const special = volSpecial({ type: a.type, indicatif: a.indicatif });
+  if (special) return special;
+  const type = (a.type ?? "").toUpperCase();
+  for (const [r, v] of REMARQUABLES) if (r.test(type)) return v;
+  if (a.plus?.militaire) return { emoji: "🎖", nom: "Avion militaire" };
+  if (a.plus?.interessant) return { emoji: "🔎", nom: "Appareil remarquable" };
+  return null;
+}

@@ -5,7 +5,7 @@ import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
 import { distanceKm, type Point } from "./distance.ts";
 import { codeCompagnie } from "./filtres.ts";
-import { volSpecial } from "./vols-speciaux.ts";
+import { appareilRemarquable } from "./vols-speciaux.ts";
 import { serviceTrain } from "./fiche-stats.ts";
 import { pavillonDuMmsi } from "./pavillons.ts";
 
@@ -196,7 +196,7 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
       // Derniers passages : le plus récent en tête, sans doublon.
       s.derniers = [vu, ...s.derniers!.filter((x) => x.hex !== a.hex)].slice(0, DERNIERS_MAX);
       // Appareil rare : on le note (et on compte ses passages).
-      const special = volSpecial(a);
+      const special = appareilRemarquable(a);
       if (special) {
         const avant = rares[a.hex];
         rares[a.hex] = { ...vu, raison: special.nom, emoji: special.emoji, passages: (avant?.passages ?? 0) + 1, premier: avant?.premier ?? maintenant };

@@ -18,9 +18,12 @@ test("noterPassages : un A380 et un avion militaire vont dans les appareils rare
     avion("39c4a1", { type: "A388", indicatif: "AFR22", immatriculation: "F-HPJA" }),
     avion("3b7a1c", { type: "A320" }),
     avion("3ff001", { type: "C130", indicatif: "CTM1234", immatriculation: null }),
+    avion("4ca001", { type: "A343", indicatif: "DLH400" }),
+    avion("4ca002", { type: "GLF6", indicatif: "", plus: { interessant: true } }),
   ], [], [], 2_000);
   const rares = listeRares(s);
-  assert.deepEqual(rares.map((r) => r.hex).sort(), ["39c4a1", "3ff001"]);
+  assert.deepEqual(rares.map((r) => r.hex).sort(), ["39c4a1", "3ff001", "4ca001", "4ca002"]);
+  assert.equal(s.rares!["4ca001"].raison, "Airbus A340");
   const a380 = s.rares!["39c4a1"];
   assert.equal(a380.raison, "Airbus A380");
   assert.equal(a380.immat, "F-HPJA");

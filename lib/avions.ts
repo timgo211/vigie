@@ -50,6 +50,8 @@ export type DetailsAvion = {
   /** Année de construction. */
   annee?: number;
   militaire?: boolean;
+  /** Marqué « intéressant » par la base de données ADS-B (appareil remarquable : rare, historique, VIP…). */
+  interessant?: boolean;
   /** Urgence déclarée (ex. "general", "minfuel"). */
   urgence?: string;
   /** Secondes depuis le dernier message reçu. */
@@ -112,6 +114,7 @@ function details(b: AvionBrut): DetailsAvion | undefined {
     exploitant: b.ownOp?.trim(),
     annee: Number.isInteger(annee) && annee > 1900 ? annee : undefined,
     militaire: typeof b.dbFlags === "number" && (b.dbFlags & 1) === 1 ? true : undefined,
+    interessant: typeof b.dbFlags === "number" && (b.dbFlags & 2) === 2 ? true : undefined,
     urgence: b.emergency && b.emergency !== "none" ? b.emergency : undefined,
     vuIlYa: b.seen,
   });
