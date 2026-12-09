@@ -158,7 +158,7 @@ function OngletAvions({ stats, setChoix }: { stats: Stats; setChoix: (c: ChoixFi
           ))}
         </ul>
       ) : (
-        <p className="autour-note">Aucun pour l&apos;instant. Les A380, Beluga, Antonov, avions militaires ou historiques qui passent près de toi s&apos;afficheront ici.</p>
+        <p className="autour-note">Aucun pour l&apos;instant. Les A380, Beluga, 747, A340, MD-11, Antonov, avions anciens, historiques, militaires ou marqués remarquables qui passent près de toi s&apos;afficheront ici.</p>
       )}
       {(stats.derniers ?? []).length > 0 && (
         <>

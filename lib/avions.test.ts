@@ -56,6 +56,10 @@ test("convertirAvions garde les détails envoyés par l'avion", () => {
   const [a] = convertirAvions({ ac: [{ hex: "abc123", lat: 1, lon: 2, ias: 280, mach: 0.78, category: "A3", dbFlags: 1, emergency: "none", desc: " AIRBUS A-320 " }] });
   assert.equal(a.plus?.vitesseAir, 280);
   assert.equal(a.plus?.militaire, true);
+  assert.equal(a.plus?.interessant, undefined);
+  const [marque] = convertirAvions({ ac: [{ hex: "abc124", lat: 1, lon: 2, dbFlags: 2 }] });
+  assert.equal(marque.plus?.interessant, true);
+  assert.equal(marque.plus?.militaire, undefined);
   assert.equal(a.plus?.urgence, undefined);
   assert.equal(a.plus?.description, "AIRBUS A-320");
   assert.equal(categorieEnClair("A3"), "Avion moyen-gros (< 136 t)");
