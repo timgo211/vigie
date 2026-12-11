@@ -9,7 +9,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import realtime from "gtfs-realtime-bindings";
 import type { Zone } from "./bateaux.ts";
 import { lireCSV } from "./trains.ts";
-import type { Train } from "./trains-monde.ts";
+import { vitessePlausible, type Train } from "./trains-monde.ts";
 
 const { FeedMessage } = realtime.transit_realtime;
 
@@ -115,7 +115,7 @@ export function convertirPositions(
       longitude: p.longitude,
       // Pas de cap annoncé : null (l'appli le déduit du déplacement).
       cap: typeof p.bearing === "number" && p.bearing > 0 ? p.bearing : null,
-      vitesseKmh: typeof p.speed === "number" && p.speed > 0 ? Math.round(p.speed * 3.6) : null,
+      vitesseKmh: typeof p.speed === "number" && vitessePlausible(Math.round(p.speed * 3.6), genre, true) ? Math.round(p.speed * 3.6) : null, // GPS farfelu : ignoré
     });
   }
   return vehicules;

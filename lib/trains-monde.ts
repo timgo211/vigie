@@ -33,6 +33,11 @@ export type SegmentTrain = {
   urbain?: boolean;
   /** Couleur de la ligne (« #rrggbb »), si les horaires la donnent. */
   couleur?: string;
+  /**
+   * Vitesse moyenne sur le tronçon ENTIER (km/h), calculée avant toute découpe au créneau :
+   * un bout de tronçon de quelques millisecondes donnerait une vitesse absurde.
+   */
+  vitesseKmh?: number | null;
 };
 
 /** Un train à sa position estimée maintenant. */
@@ -56,15 +61,45 @@ export function longueurTrace(trace: [number, number][]): number {
 }
 
 /**
+ * Vitesse maximale crédible (km/h) par genre de véhicule. Au-delà, les horaires,
+ * le tracé ou le GPS se trompent : on n'affiche rien et on n'en fait pas un record.
+ */
+export const VITESSE_MAX_PAR_GENRE: Record<string, number> = {
+  "Grande vitesse": 360,
+  "Grandes lignes": 320,
+  "Train de nuit": 250,
+  "Train": 250,
+  "Régional rapide": 230,
+  "Régional": 200,
+  "Train de banlieue": 180,
+  "Car": 130,
+  "Bus": 100,
+  "Tram": 100,
+  "Métro": 110,
+  "Funiculaire": 50,
+  "Téléphérique": 50,
+  "Navette fluviale": 60,
+};
+/** Plafond quand le genre est inconnu : le plus rapide des trains / des transports urbains. */
+const VITESSE_MAX_TRAIN = 360;
+const VITESSE_MAX_URBAIN = 130;
+
+/** true si la vitesse est crédible pour ce genre de véhicule. */
+export function vitessePlausible(v: number, genre?: string, urbain?: boolean): boolean {
+  const max = (genre && VITESSE_MAX_PAR_GENRE[genre]) || (urbain ? VITESSE_MAX_URBAIN : VITESSE_MAX_TRAIN);
+  return Number.isFinite(v) && v > 0 && v <= max;
+}
+
+/**
  * Vitesse moyenne entre deux arrêts : longueur de la voie ÷ temps de trajet.
  * Les arrêts eux-mêmes ne comptent pas (le tronçon va d'un départ à l'arrivée suivante).
+ * Renvoie null si le résultat n'est pas crédible pour le genre donné.
  */
-export function vitesseMoyenne(trace: [number, number][], depart: number, arrivee: number): number | null {
+export function vitesseMoyenne(trace: [number, number][], depart: number, arrivee: number, genre?: string, urbain?: boolean): number | null {
   const heures = (arrivee - depart) / 3_600_000;
   if (!(heures > 0) || trace.length < 2) return null;
-  const v = longueurTrace(trace) / heures;
-  // Au-delà de 600 km/h, les horaires ou le tracé sont faux : on n'affiche rien.
-  return v > 0 && v < 600 ? Math.round(v) : null;
+  const v = Math.round(longueurTrace(trace) / heures);
+  return vitessePlausible(v, genre, urbain) ? v : null;
 }
 
 /** Les modes Transitous qui sont des trains (pas les bus, trams, métros). */
@@ -142,6 +177,7 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
     if (trace.length < 2) continue;
     const couleur = couleurLigne(s.routeColor);
     segments.push({
+      vitesseKmh: vitesseMoyenne(trace, depart, arrivee, genre, urbain),
       id: voyage.tripId,
       nom: (voyage.displayName ?? voyage.routeShortName ?? "").trim() || "Train",
       genre,
@@ -187,7 +223,7 @@ export function trainsMaintenant(segments: SegmentTrain[], maintenant: number): 
     if (maintenant < s.depart || maintenant > s.arrivee || trains.has(s.id)) continue;
     const { trace, ...reste } = s;
     const position = pointSurTrace(trace, (maintenant - s.depart) / (s.arrivee - s.depart));
-    trains.set(s.id, { ...reste, ...position, vitesseKmh: vitesseMoyenne(trace, s.depart, s.arrivee) });
+    trains.set(s.id, { ...reste, ...position, vitesseKmh: s.vitesseKmh !== undefined ? s.vitesseKmh : vitesseMoyenne(trace, s.depart, s.arrivee, s.genre, s.urbain) });
   }
   return [...trains.values()];
 }
