@@ -3,7 +3,7 @@
 // avions, bateaux, trains, bus/trams/métros et satellites (prochains passages au-dessus de toi).
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  lesPlusFrequents, listeBateauxRemarquables, listeRares, listeTrainsRares, RAYON_STATS_KM, statsVides,
+  lesPlusFrequents, listeBateauxRemarquables, listeRares, listeTrainsRares, nettoyerStats, RAYON_STATS_KM, statsVides,
   type AppareilVu, type BateauVu, type Record_, type Stats, type TrainRare, type TrainVu,
 } from "@/lib/stats.ts";
 import { codeCompagnie } from "@/lib/filtres.ts";
@@ -68,7 +68,7 @@ export default function Statistiques({ surFermer, position }: { surFermer: () =>
   const [choix, setChoix] = useState<ChoixFiche | null>(null);
   const [onglet, setOnglet] = useState<Onglet>("avions");
   useEffect(() => {
-    setStats(lire<Stats>(CLE_STATS, statsVides()));
+    setStats(nettoyerStats(lire<Stats>(CLE_STATS, statsVides())));
     const garde = lire<string>(CLE_ONGLET, "avions");
     if (ONGLETS.some((o) => o.id === garde)) setOnglet(garde as Onglet);
   }, []);

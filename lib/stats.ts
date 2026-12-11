@@ -2,7 +2,7 @@
 // Ce fichier ne contient que la logique (testable sans réseau).
 import type { Avion } from "./avions.ts";
 import type { Bateau } from "./bateaux.ts";
-import type { Train } from "./trains-monde.ts";
+import { vitessePlausible, type Train } from "./trains-monde.ts";
 import { distanceKm, type Point } from "./distance.ts";
 import { codeCompagnie } from "./filtres.ts";
 import { appareilRemarquable } from "./vols-speciaux.ts";
@@ -151,10 +151,28 @@ function garderLesPlusVus(comptes: Record<string, number>, max: number) {
 }
 
 /**
+ * Retire les records de vitesse impossibles enregistrés avant le plafond par genre
+ * (ex. un bus « à 595 km/h » dû à un bout de tronçon trop court). Renvoie les mêmes stats si rien ne change.
+ */
+export function nettoyerStats(stats: Stats): Stats {
+  const ru = stats.recordsUrbains?.plusRapide, rt = stats.recordsTrains?.plusRapide, rb = stats.recordsBateaux?.plusRapide;
+  const urbainFaux = ru && !vitessePlausible(ru.valeur, ru.genre, true);
+  const trainFaux = rt && !vitessePlausible(rt.valeur, rt.genre);
+  const bateauFaux = rb && !(rb.valeur > 0 && rb.valeur < VITESSE_BATEAU_MAX);
+  if (!urbainFaux && !trainFaux && !bateauFaux) return stats;
+  const s = { ...stats };
+  if (urbainFaux) { s.recordsUrbains = { ...s.recordsUrbains }; delete s.recordsUrbains.plusRapide; }
+  if (trainFaux) { s.recordsTrains = { ...s.recordsTrains }; delete s.recordsTrains.plusRapide; }
+  if (bateauFaux) { s.recordsBateaux = { ...s.recordsBateaux }; delete s.recordsBateaux.plusRapide; }
+  return s;
+}
+
+/**
  * Ajoute ce qui est dans le rayon autour de `ici`. Renvoie de nouvelles stats (ou les mêmes si rien n'a changé).
  * `trains` contient aussi les transports urbains (urbain: true), comptés à part.
  */
-export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux: Bateau[], trains: Train[], maintenant = Date.now()): Stats {
+export function noterPassages(statsLues: Stats, ici: Point, avions: Avion[], bateaux: Bateau[], trains: Train[], maintenant = Date.now()): Stats {
+  const stats = nettoyerStats(statsLues);
   const s: Stats = {
     ...stats, vus: { ...stats.vus }, compagnies: { ...stats.compagnies }, types: { ...stats.types }, records: { ...stats.records },
     rares: { ...(stats.rares ?? {}) }, derniers: [...(stats.derniers ?? [])],
@@ -244,7 +262,7 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
         s.urbainsDerniers = [vu, ...s.urbainsDerniers!.filter((x) => x.id !== t.id)].slice(0, DERNIERS_MAX);
         noterRare(s.urbainsRares!, vu, t);
       }
-      if (typeof t.vitesseKmh === "number") ru.plusRapide = battre(ru.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
+      if (typeof t.vitesseKmh === "number" && vitessePlausible(t.vitesseKmh, t.genre, true)) ru.plusRapide = battre(ru.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
       ru.plusProche = battre(ru.plusProche, Math.round(d * 10) / 10, t.nom, maintenant, false, undefined, plus);
       continue;
     }
@@ -256,7 +274,7 @@ export function noterPassages(stats: Stats, ici: Point, avions: Avion[], bateaux
       noterRare(s.trainsRares!, vu, t);
       s.trainsDerniers = [vu, ...s.trainsDerniers!.filter((x) => x.id !== t.id)].slice(0, DERNIERS_MAX);
     }
-    if (typeof t.vitesseKmh === "number") rt.plusRapide = battre(rt.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
+    if (typeof t.vitesseKmh === "number" && vitessePlausible(t.vitesseKmh, t.genre)) rt.plusRapide = battre(rt.plusRapide, t.vitesseKmh, t.nom, maintenant, true, undefined, plus);
     if (t.tempsReel && t.retardMin > 0) rt.plusEnRetard = battre(rt.plusEnRetard, t.retardMin, t.nom, maintenant, true, undefined, plus);
     rt.plusProche = battre(rt.plusProche, Math.round(d * 10) / 10, t.nom, maintenant, false, undefined, plus);
   }

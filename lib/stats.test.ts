@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DERNIERS_MAX, listeBateauxRemarquables, listeRares, listeTrainsRares, noterPassages, statsVides, trainRare, type Stats } from "./stats.ts";
+import { DERNIERS_MAX, listeBateauxRemarquables, listeRares, listeTrainsRares, nettoyerStats, noterPassages, statsVides, trainRare, type Stats } from "./stats.ts";
 import { nomPavillon, pavillonDuMmsi } from "./pavillons.ts";
 import type { Bateau } from "./bateaux.ts";
 import type { Train } from "./trains-monde.ts";
@@ -155,4 +155,26 @@ test("noterPassages : mêmes catégories que les avions (pavillons, services, ra
   // Le même Eurostar le lendemain : 2e passage.
   s = noterPassages(s, ici, [], [], [train("t3", { nom: "EST 9015" })], 1_000 + 24 * 3_600_000);
   assert.equal(s.trainsRares!["EST 9015"].passages, 2);
+});
+
+test("vitesses impossibles : ni record, et les anciens records absurdes sont effacés", () => {
+  let s = statsVides(0);
+  s = noterPassages(s, ici, [], [], [
+    train("u1", { urbain: true, genre: "Bus", nom: "16", vitesseKmh: 595 }),
+    train("u2", { urbain: true, genre: "Bus", nom: "62", vitesseKmh: 45 }),
+    train("t1", { nom: "TER 1", genre: "Régional", vitesseKmh: 500 }),
+  ], 1_000);
+  assert.equal(s.recordsUrbains!.plusRapide!.nom, "62");
+  assert.equal(s.recordsTrains!.plusRapide, undefined);
+  // Stats enregistrées avant la correction (cas réel : ligne 16 à 595 km/h).
+  const anciennes: Stats = { ...statsVides(0), recordsUrbains: { plusRapide: { valeur: 595, nom: "16", date: 0, genre: "Bus" }, plusProche: { valeur: 0.9, nom: "71", date: 0 } } };
+  const propres = nettoyerStats(anciennes);
+  assert.equal(propres.recordsUrbains!.plusRapide, undefined);
+  assert.equal(propres.recordsUrbains!.plusProche!.nom, "71");
+  assert.equal(anciennes.recordsUrbains!.plusRapide!.valeur, 595); // pas modifiées sur place
+  // Rien à corriger : mêmes stats.
+  assert.equal(nettoyerStats(s), s);
+  // Le prochain passage remplace le record effacé.
+  const apres = noterPassages(anciennes, ici, [], [], [train("u3", { urbain: true, genre: "Tram", nom: "A", vitesseKmh: 30 })], 2_000);
+  assert.equal(apres.recordsUrbains!.plusRapide!.nom, "A");
 });

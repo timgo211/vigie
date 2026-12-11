@@ -82,6 +82,39 @@ test("vitesseMoyenne : longueur de la voie divisée par le temps", () => {
   assert.ok(Math.abs((vitesseMoyenne([[0, 0], [0, 1]], 0, 3_600_000) ?? 0) - 111) <= 1);
   assert.equal(vitesseMoyenne([[0, 0], [0, 1]], 0, 0), null);
   assert.equal(vitesseMoyenne([[0, 0], [0, 10]], 0, 3_600_000), null); // 1 100 km/h : absurde
+  // 111 km/h : crédible pour un TGV, pas pour un bus ni un tram.
+  assert.equal(vitesseMoyenne([[0, 0], [0, 1]], 0, 3_600_000, "Grande vitesse"), 111);
+  assert.equal(vitesseMoyenne([[0, 0], [0, 1]], 0, 3_600_000, "Bus", true), null);
+  assert.equal(vitesseMoyenne([[0, 0], [0, 1]], 0, 3_600_000, "Inconnu", true), 111);
+});
+
+/** Encode un tracé [longitude, latitude] en « Google polyline » (précision 5). */
+function encoder(trace: [number, number][]): string {
+  let texte = "", lat0 = 0, lon0 = 0;
+  const nombre = (n: number) => {
+    let v = n < 0 ? ~(n << 1) : n << 1;
+    while (v >= 0x20) { texte += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; }
+    texte += String.fromCharCode(v + 63);
+  };
+  for (const [lon, lat] of trace) {
+    const la = Math.round(lat * 1e5), lo = Math.round(lon * 1e5);
+    nombre(la - lat0); nombre(lo - lon0); lat0 = la; lon0 = lo;
+  }
+  return texte;
+}
+
+test("vitesse d'un bus : calculée sur le tronçon entier, pas sur le bout coupé au créneau", () => {
+  // Un bus : 2 km en 4 min (30 km/h). Le créneau ne garde que ses 10 dernières millisecondes.
+  const trace: [number, number][] = [[7.7, 48.5], [7.7, 48.518]];
+  const [s] = convertirSegments([{
+    mode: "BUS", trips: [{ tripId: "B16", routeShortName: "16" }], from: { name: "A" }, to: { name: "B" },
+    departure: "2026-12-11T07:00:00Z", arrival: "2026-12-11T07:04:00Z", polyline: "",
+  }].map((x) => ({ ...x, polyline: encoder(trace) })));
+  assert.equal(s.vitesseKmh, 30);
+  const fin = s.arrivee, debut = fin - 10;
+  const coupe = couperAuCreneau(s, debut, fin + 60_000);
+  const [bus] = trainsMaintenant([coupe], fin - 5);
+  assert.equal(bus.vitesseKmh, 30);
 });
 
 test("couperAuCreneau : tracé réduit au créneau, même position du train à chaque instant", () => {
