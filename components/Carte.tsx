@@ -1780,7 +1780,8 @@ export default function Carte() {
         return a ? `&lat=${a.latitude.toFixed(2)}&lon=${a.longitude.toFixed(2)}` : "";
       })()}`)
         .then((d: DetailsVol) => { if (actif) setVol(d); })
-        .catch(() => {}); // Pas de détails : la fiche garde les infos de base.
+        // Pas de détails : la fiche garde les infos de base et dit que le trajet est inconnu.
+        .catch(() => { if (actif) setVol({ infos: null }); });
     charger();
     return () => { actif = false; };
   }, [hexChoisi, indicatifChoisi]);
