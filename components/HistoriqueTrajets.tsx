@@ -3,6 +3,7 @@
 // - Bateau : escales et trajets des 30 derniers jours (Open Waters).
 // - Tous : les trajets que Vigie a vus lui-même, gardés sur ce téléphone.
 // Chaque trajet peut être affiché sur la carte.
+import { chargerJSON } from "@/lib/charger.ts";
 import { useEffect, useState } from "react";
 import { escales, trajetsEntreEscales, type Carnet, type Escale, type PointDate, type TrajetVu } from "@/lib/carnet.ts";
 import { lire } from "@/lib/memoire-appareil.ts";
@@ -45,8 +46,7 @@ export default function HistoriqueTrajets({ genre, idCarnet, mmsi, ports, surVoi
     let actif = true;
     setBateau(null);
     setErreur(null);
-    fetch(`/api/historique-bateau?mmsi=${mmsi}`)
-      .then((r) => r.json())
+    chargerJSON(`/api/historique-bateau?mmsi=${mmsi}`)
       .then((d: { points?: PointDate[]; vitesses?: (number | null)[]; erreur?: string }) => {
         if (!actif) return;
         if (!d.points) throw new Error(d.erreur);

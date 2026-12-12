@@ -5,6 +5,7 @@
 // Si le service refuse l'appel direct (navigateur qui bloque, panne, limite),
 // on passe par le serveur comme avant.
 import { convertirAvions, type Avion, type AvionBrut } from "./avions.ts";
+import { chargerJSON } from "./charger.ts";
 
 const ADSBFI = "https://opendata.adsb.fi/api";
 /** Après un refus (blocage du navigateur), on ne réessaie pas l'appel direct avant 10 min. */
@@ -36,8 +37,6 @@ export async function chargerAvions(lat: number, lon: number, distNm: number): P
       directEnPauseJusqua = Date.now() + PAUSE_REFUS_MS;
     }
   }
-  const r = await fetch(`/api/aircraft?lat=${lat}&lon=${lon}&dist=${distNm}`);
-  const d = await r.json();
-  if (!r.ok) throw new Error(d.erreur || "Erreur de chargement.");
+  const d = await chargerJSON(`/api/aircraft?lat=${lat}&lon=${lon}&dist=${distNm}`);
   return { avions: d.avions, source: "serveur" };
 }

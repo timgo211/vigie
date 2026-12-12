@@ -2,6 +2,7 @@
 // La fiche d'une gare : prochains départs (avec retards) et alertes SNCF.
 // Elle se recharge toute seule chaque minute.
 import { pageVisible } from "@/lib/economie.ts";
+import { chargerJSON } from "@/lib/charger.ts";
 import { useEffect, useState } from "react";
 import type { Alerte, Depart, Gare } from "@/lib/trains.ts";
 import FicheRepliee, { BoutonReduire } from "./FicheRepliee";
@@ -33,9 +34,7 @@ export default function FicheGare({ gare, surFermer, replie, surReduire, surDepl
     setErreur(null);
     async function charger() {
       try {
-        const reponse = await fetch(`/api/trains?uic=${gare.uic}`);
-        const json = await reponse.json();
-        if (!reponse.ok) throw new Error(json.erreur);
+        const json = await chargerJSON(`/api/trains?uic=${gare.uic}`);
         if (actif) { setDonnees(json); setErreur(null); }
       } catch (e) {
         if (actif) setErreur(e instanceof Error && e.message ? e.message : "Impossible de charger la gare.");
