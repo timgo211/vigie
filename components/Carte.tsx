@@ -31,6 +31,7 @@ import Statistiques, { CLE_STATS } from "./Statistiques";
 import Survols, { CLE_SURVOLS } from "./Survols";
 import ModeCiel from "./ModeCiel";
 import { chargerAvions } from "@/lib/avions-direct.ts";
+import { chargerJSON } from "@/lib/charger.ts";
 import Spotter, { type ObjetCourant } from "./Spotter";
 import Replay from "./Replay";
 import Classement from "./Classement";
@@ -246,12 +247,6 @@ function zoneVisible(carte: CarteMapLibre): string {
 }
 
 /** Charge une adresse de l'API et renvoie le JSON, ou lève une erreur lisible. */
-async function chargerJSON(adresse: string) {
-  const reponse = await fetch(adresse);
-  const donnees = await reponse.json();
-  if (!reponse.ok) throw new Error(donnees.erreur || "Erreur de chargement.");
-  return donnees;
-}
 
 /** Charge une image (SVG) et l'ajoute à la carte sous un nom donné. */
 async function ajouterIcone(carte: CarteMapLibre, nom: string, adresse: string) {
@@ -1777,7 +1772,7 @@ export default function Carte() {
       chargerJSON(`/api/vol?hex=${hexChoisi}&indicatif=${encodeURIComponent(indicatifChoisi)}${(() => {
         // La position aide à vérifier la route (base d'adsb.lol).
         const a = avionsRef.current.find((x) => x.hex === hexChoisi);
-        return a ? `&lat=${a.latitude.toFixed(2)}&lon=${a.longitude.toFixed(2)}` : "";
+        return a ? `&lat=${a.latitude.toFixed(2)}&lon=${a.longitude.toFixed(2)}${a.cap !== null ? `&cap=${Math.round(a.cap)}` : ""}` : "";
       })()}`)
         .then((d: DetailsVol) => { if (actif) setVol(d); })
         // Pas de détails : la fiche garde les infos de base et dit que le trajet est inconnu.

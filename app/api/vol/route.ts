@@ -5,7 +5,7 @@
 // reçues pendant qu'on regarde la carte (voir components/Carte.tsx).
 import { NextResponse } from "next/server";
 import { nettoyerIndicatif } from "@/lib/avions.ts";
-import { convertirAdsbdb, type InfosVol } from "@/lib/vol.ts";
+import { convertirAdsbdb, routeCoherente, type Aeroport, type InfosVol } from "@/lib/vol.ts";
 import { convertirAeroportHexdb, convertirPlanespotters, convertirRouteHexdb, convertirRouteset } from "@/lib/vol-plus.ts";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +67,9 @@ async function lireJSON(adresse: string) {
   return reponse.json();
 }
 
-async function infosDuVol(hex: string, indicatif: string, position: { lat: number; lon: number } | null): Promise<InfosVol> {
+type Position = { lat: number; lon: number; cap: number | null };
+
+async function infosDuVol(hex: string, indicatif: string, position: Position | null): Promise<InfosVol> {
   const cle = `${hex}/${indicatif}`;
   const enCache = cacheInfos.get(cle);
   if (enCache && Date.now() - enCache.date < (enCache.infos.depart ? CACHE_INFOS_MS : CACHE_SANS_ROUTE_MS)) return enCache.infos;
@@ -81,27 +83,43 @@ async function infosDuVol(hex: string, indicatif: string, position: { lat: numbe
   infos = { ...infos, sourcePhoto: infos.miniature ? "airport-data" : null, sourceRoute: infos.depart ? "adsbdb" : null };
   // Planespotters en priorité (photos plus récentes), avec le crédit du photographe.
   if (photo) infos = { ...infos, photo: photo.lien, miniature: photo.miniature, photographe: photo.photographe, sourcePhoto: "planespotters" };
+  // Une base peut donner une route périmée (ACA802 annoncé Montréal → Bruxelles alors
+  // qu'il volait vers l'est au-dessus du Jura) : on la vérifie avec la position et le
+  // cap de l'avion, et si elle ne colle pas on demande aux autres sources.
+  const colle = (r: { depart: Aeroport | null; arrivee: Aeroport | null }) =>
+    !position || routeCoherente({ latitude: position.lat, longitude: position.lon, cap: position.cap }, r.depart, r.arrivee);
+  let douteuse: Pick<InfosVol, "depart" | "arrivee" | "sourceRoute"> | null = null;
+  const garder = (r: { depart: Aeroport | null; arrivee: Aeroport | null }, source: NonNullable<InfosVol["sourceRoute"]>) => {
+    if (!r.depart) return;
+    if (colle(r)) infos = { ...infos, depart: r.depart, arrivee: r.arrivee, sourceRoute: source };
+    else douteuse ??= { depart: r.depart, arrivee: r.arrivee, sourceRoute: source };
+  };
+  if (infos.depart && !colle(infos)) {
+    douteuse = { depart: infos.depart, arrivee: infos.arrivee, sourceRoute: infos.sourceRoute };
+    infos = { ...infos, depart: null, arrivee: null, sourceRoute: null };
+  }
   // Avion connu sans route, ou inconnu d'adsbdb : on essaie la route avec l'indicatif seul.
-  if (!infos.depart && indicatif) {
+  if (!infos.depart && !douteuse && indicatif) {
     try {
       const route = convertirAdsbdb(await lireJSON(`${API_ADSBDB}/v0/callsign/${indicatif}`));
-      if (route.depart) infos = { ...infos, compagnie: infos.compagnie ?? route.compagnie, depart: route.depart, arrivee: route.arrivee, sourceRoute: "adsbdb" };
-      else if (!infos.compagnie) infos = { ...infos, compagnie: route.compagnie };
+      if (!infos.compagnie) infos = { ...infos, compagnie: route.compagnie };
+      garder(route, "adsbdb");
     } catch { /* adsbdb en panne pour la route : on passe aux secours. */ }
   }
   // Secours 1 : la base d'adsb.lol (vérifiée avec la position de l'avion).
   const routeset = !infos.depart && indicatif && position ? await routesetAdsbLol(indicatif, position.lat, position.lon) : null;
   const routeLol = convertirRouteset(routeset);
-  if (!infos.depart && routeLol) infos = { ...infos, ...routeLol, sourceRoute: "adsb.lol" };
+  if (!infos.depart && routeLol) garder(routeLol, "adsb.lol");
   // Secours 2 : hexdb.io.
   if (!infos.depart && indicatif) {
     const route = await routeHexdb(indicatif);
-    if (route) infos = { ...infos, ...route, sourceRoute: "hexdb" };
+    if (route) garder(route, "hexdb");
   }
-  // Dernier recours : la route d'adsb.lol jugée peu plausible. L'appli la vérifie
-  // avec le cap et les positions de l'avion, et la signale si elle ne colle pas.
+  // Dernier recours : la route d'adsb.lol jugée peu plausible par adsb.lol.
   const routeLolDouteuse = convertirRouteset(routeset, true);
-  if (!infos.depart && routeLolDouteuse) infos = { ...infos, ...routeLolDouteuse, sourceRoute: "adsb.lol" };
+  if (!infos.depart && routeLolDouteuse) garder(routeLolDouteuse, "adsb.lol");
+  // Rien de mieux : on renvoie la route douteuse, l'appli explique pourquoi elle ne l'affiche pas.
+  if (!infos.depart && douteuse) infos = { ...infos, ...(douteuse as NonNullable<typeof douteuse>) };
   cacheInfos.set(cle, { date: Date.now(), infos });
   if (cacheInfos.size > 500) cacheInfos.clear();
   return infos;
@@ -111,8 +129,9 @@ export async function GET(requete: Request) {
   const params = new URL(requete.url).searchParams;
   const hex = (params.get("hex") ?? "").toLowerCase();
   const indicatif = nettoyerIndicatif(params.get("indicatif") ?? "");
-  const lat = Number(params.get("lat")), lon = Number(params.get("lon"));
-  const position = params.has("lat") && Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+  const lat = Number(params.get("lat")), lon = Number(params.get("lon")), cap = Number(params.get("cap"));
+  const position = params.has("lat") && Number.isFinite(lat) && Number.isFinite(lon)
+    ? { lat, lon, cap: params.has("cap") && Number.isFinite(cap) ? cap : null } : null;
   if (!/^~?[0-9a-f]{6}$/.test(hex) || indicatif.length > 8) {
     return NextResponse.json({ erreur: "Paramètres invalides." }, { status: 400 });
   }
