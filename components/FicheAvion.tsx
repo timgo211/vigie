@@ -85,6 +85,17 @@ export default function FicheAvion({ avion, vol, trace, distanceRestanteKm, surF
 
   const titre = avion.indicatif || avion.immatriculation || "Indicatif inconnu";
 
+  // Pas de départ ni d'arrivée à montrer : on dit pourquoi, au lieu de ne rien afficher.
+  const messageSansRoute = !avion.indicatif
+    ? "Trajet inconnu : l'avion n'envoie pas de numéro de vol."
+    : vol === null
+      ? "Recherche du trajet…"
+      : routeDouteuse && infosBrutes
+        ? `Trajet inconnu : la route annoncée (${infosBrutes.depart?.iata ?? infosBrutes.depart?.icao ?? "?"} → ${infosBrutes.arrivee?.iata ?? infosBrutes.arrivee?.icao ?? "?"}) ne colle pas avec la direction de l'avion, elle n'est donc pas affichée.`
+        : vol.infos === null
+          ? "Trajet inconnu : les détails du vol sont indisponibles pour le moment."
+          : `Trajet inconnu : aucune des bases de routes (adsbdb, adsb.lol, hexdb) ne connaît le vol ${avion.indicatif}.`;
+
   // Fiche réduite : juste l'essentiel, pour laisser la place à la carte.
   if (replie) {
     const route = infos?.depart || infos?.arrivee
@@ -133,7 +144,7 @@ export default function FicheAvion({ avion, vol, trace, distanceRestanteKm, surF
         </a>
       )}
 
-      {(infos?.depart || infos?.arrivee) && (
+      {(infos?.depart || infos?.arrivee) ? (
         <div className="vol-route">
           <Escale aeroport={infos.depart} sens="Départ" />
           <div className="vol-barre" aria-label={avancement !== null ? `${Math.round(avancement * 100)} % du trajet` : undefined}>
@@ -142,6 +153,8 @@ export default function FicheAvion({ avion, vol, trace, distanceRestanteKm, surF
           </div>
           <Escale aeroport={infos.arrivee} sens="Arrivée" />
         </div>
+      ) : (
+        <p className="fiche-note vol-sans-route">{messageSansRoute}</p>
       )}
       {reste !== null && arriveeVers && (
         <p className="fiche-note">
@@ -175,17 +188,8 @@ export default function FicheAvion({ avion, vol, trace, distanceRestanteKm, surF
         {p?.vuIlYa !== undefined && (<><dt>Dernier signal</dt><dd>il y a {Math.round(p.vuIlYa)} s</dd></>)}
         <dt>Transpondeur</dt><dd>{avion.squawk === "7700" ? "7700 (urgence)" : ou(avion.squawk)}</dd>
       </dl>
-      {routeDouteuse && infosBrutes && (
-        <p className="fiche-note">
-          Route annoncée douteuse ({infosBrutes.depart?.iata ?? "?"} → {infosBrutes.arrivee?.iata ?? "?"}) : l'avion ne va pas dans
-          cette direction, elle n'est donc pas affichée.
-        </p>
-      )}
-      {vol && !routeDouteuse && !infos?.depart && (
-        <p className="fiche-note">Départ et arrivée inconnus pour ce vol.</p>
-      )}
       {(infos?.arrivee || infos?.depart) && (
-        <p className="fiche-note fiche-petit">Route : {infos?.sourceRoute === "adsb.lol" ? "base de routes adsb.lol" : "adsbdb.com"}. Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
+        <p className="fiche-note fiche-petit">Route : {infos?.sourceRoute === "adsb.lol" ? "base de routes adsb.lol" : infos?.sourceRoute === "hexdb" ? "hexdb.io" : "adsbdb.com"}. Trait plein : positions vues dans Vigie. Trait clair : début du vol estimé depuis le départ. Pointillés : route directe jusqu'à l'arrivée (pas le plan de vol réel).</p>
       )}
       </Onglets>
       {surVue && <BoutonsVue vue={vue ?? null} surVue={surVue} />}

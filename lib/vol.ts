@@ -33,7 +33,7 @@ export type InfosVol = {
   photographe?: string | null;
   /** D'où viennent la photo et la route, pour citer la source. */
   sourcePhoto?: "planespotters" | "airport-data" | null;
-  sourceRoute?: "adsbdb" | "adsb.lol" | null;
+  sourceRoute?: "adsbdb" | "adsb.lol" | "hexdb" | null;
 };
 
 type AeroportBrut = {

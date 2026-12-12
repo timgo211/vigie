@@ -6,7 +6,7 @@
 import { NextResponse } from "next/server";
 import { nettoyerIndicatif } from "@/lib/avions.ts";
 import { convertirAdsbdb, type InfosVol } from "@/lib/vol.ts";
-import { convertirPlanespotters, convertirRouteset } from "@/lib/vol-plus.ts";
+import { convertirAeroportHexdb, convertirPlanespotters, convertirRouteHexdb, convertirRouteset } from "@/lib/vol-plus.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,9 @@ const MODE_DEMO = process.env.ADSB_DEMO === "1";
 const DELAI_MAX_MS = 8_000;
 /** Les infos d'un vol changent rarement : on les garde 1 heure. */
 const CACHE_INFOS_MS = 60 * 60_000;
+/** Sans route trouvée (source en panne ?), on réessaie plus tôt. */
+const CACHE_SANS_ROUTE_MS = 10 * 60_000;
+const API_HEXDB = "https://hexdb.io/api/v1";
 
 const cacheInfos = new Map<string, { date: number; infos: InfosVol }>();
 const AGENT = "Vigie/1.0 (+https://github.com/timgo211/vigie)";
@@ -29,16 +32,31 @@ async function photoPlanespotters(hex: string) {
   } catch { return null; }
 }
 
-/** Route d'après la base d'adsb.lol (null si inconnue, peu plausible, ou en panne). */
-async function routeAdsbLol(indicatif: string, lat: number, lon: number) {
+/** Réponse brute de la base de routes d'adsb.lol (null si en panne). */
+async function routesetAdsbLol(indicatif: string, lat: number, lon: number): Promise<unknown> {
   try {
     const r = await fetch("https://api.adsb.lol/api/0/routeset", {
       method: "POST", signal: AbortSignal.timeout(5_000), cache: "no-store",
       headers: { "Content-Type": "application/json", "User-Agent": AGENT },
       body: JSON.stringify({ planes: [{ callsign: indicatif, lat, lng: lon }] }),
     });
-    return r.ok ? convertirRouteset(await r.json()) : null;
+    return r.ok ? await r.json() : null;
   } catch { return null; }
+}
+
+async function lireHexdb(chemin: string): Promise<unknown> {
+  try {
+    const r = await fetch(`${API_HEXDB}${chemin}`, { signal: AbortSignal.timeout(5_000), cache: "no-store", headers: { "User-Agent": AGENT } });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+/** Route d'après hexdb.io : codes OACI des aéroports, puis leurs détails (null si inconnue). */
+async function routeHexdb(indicatif: string) {
+  const codes = convertirRouteHexdb(await lireHexdb(`/route/icao/${encodeURIComponent(indicatif)}`));
+  if (!codes) return null;
+  const [depart, arrivee] = await Promise.all([codes.depart, codes.arrivee].map(async (c) => convertirAeroportHexdb(await lireHexdb(`/airport/icao/${c}`))));
+  return depart && arrivee ? { depart, arrivee } : null;
 }
 
 async function lireJSON(adresse: string) {
@@ -52,23 +70,38 @@ async function lireJSON(adresse: string) {
 async function infosDuVol(hex: string, indicatif: string, position: { lat: number; lon: number } | null): Promise<InfosVol> {
   const cle = `${hex}/${indicatif}`;
   const enCache = cacheInfos.get(cle);
-  if (enCache && Date.now() - enCache.date < CACHE_INFOS_MS) return enCache.infos;
+  if (enCache && Date.now() - enCache.date < (enCache.infos.depart ? CACHE_INFOS_MS : CACHE_SANS_ROUTE_MS)) return enCache.infos;
   const suite = indicatif ? `?callsign=${indicatif}` : "";
-  const [brut, photo] = await Promise.all([lireJSON(`${API_ADSBDB}/v0/aircraft/${hex}${suite}`), photoPlanespotters(hex)]);
+  // adsbdb en panne : on garde la photo et on cherche la route ailleurs.
+  const [brut, photo] = await Promise.all([
+    lireJSON(`${API_ADSBDB}/v0/aircraft/${hex}${suite}`).catch((e) => { console.error("adsbdb :", e); return null; }),
+    photoPlanespotters(hex),
+  ]);
   let infos = convertirAdsbdb(brut);
   infos = { ...infos, sourcePhoto: infos.miniature ? "airport-data" : null, sourceRoute: infos.depart ? "adsbdb" : null };
   // Planespotters en priorité (photos plus récentes), avec le crédit du photographe.
   if (photo) infos = { ...infos, photo: photo.lien, miniature: photo.miniature, photographe: photo.photographe, sourcePhoto: "planespotters" };
-  // Avion inconnu d'adsbdb : on essaie au moins la route avec l'indicatif seul.
+  // Avion connu sans route, ou inconnu d'adsbdb : on essaie la route avec l'indicatif seul.
   if (!infos.depart && indicatif) {
-    const route = convertirAdsbdb(await lireJSON(`${API_ADSBDB}/v0/callsign/${indicatif}`));
-    infos = { ...infos, compagnie: route.compagnie, depart: route.depart, arrivee: route.arrivee, sourceRoute: route.depart ? "adsbdb" : null };
+    try {
+      const route = convertirAdsbdb(await lireJSON(`${API_ADSBDB}/v0/callsign/${indicatif}`));
+      if (route.depart) infos = { ...infos, compagnie: infos.compagnie ?? route.compagnie, depart: route.depart, arrivee: route.arrivee, sourceRoute: "adsbdb" };
+      else if (!infos.compagnie) infos = { ...infos, compagnie: route.compagnie };
+    } catch { /* adsbdb en panne pour la route : on passe aux secours. */ }
   }
-  // Toujours pas de route : la base d'adsb.lol (vérifiée avec la position de l'avion).
-  if (!infos.depart && indicatif && position) {
-    const route = await routeAdsbLol(indicatif, position.lat, position.lon);
-    if (route) infos = { ...infos, depart: route.depart, arrivee: route.arrivee, sourceRoute: "adsb.lol" };
+  // Secours 1 : la base d'adsb.lol (vérifiée avec la position de l'avion).
+  const routeset = !infos.depart && indicatif && position ? await routesetAdsbLol(indicatif, position.lat, position.lon) : null;
+  const routeLol = convertirRouteset(routeset);
+  if (!infos.depart && routeLol) infos = { ...infos, ...routeLol, sourceRoute: "adsb.lol" };
+  // Secours 2 : hexdb.io.
+  if (!infos.depart && indicatif) {
+    const route = await routeHexdb(indicatif);
+    if (route) infos = { ...infos, ...route, sourceRoute: "hexdb" };
   }
+  // Dernier recours : la route d'adsb.lol jugée peu plausible. L'appli la vérifie
+  // avec le cap et les positions de l'avion, et la signale si elle ne colle pas.
+  const routeLolDouteuse = convertirRouteset(routeset, true);
+  if (!infos.depart && routeLolDouteuse) infos = { ...infos, ...routeLolDouteuse, sourceRoute: "adsb.lol" };
   cacheInfos.set(cle, { date: Date.now(), infos });
   if (cacheInfos.size > 500) cacheInfos.clear();
   return infos;

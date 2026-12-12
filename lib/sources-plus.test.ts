@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { convertirMetar } from "./metar.ts";
-import { convertirPlanespotters, convertirRouteset } from "./vol-plus.ts";
+import { convertirAeroportHexdb, convertirPlanespotters, convertirRouteHexdb, convertirRouteset } from "./vol-plus.ts";
 import { centreEtRayon, convertirDigitraffic, fusionnerBateaux, toucheDigitraffic } from "./digitraffic.ts";
 import { convertirEscales, idDepuisRecherche, idsDepuisRecherche } from "./gfw.ts";
 import { convertirDepartsSncf, heureParis } from "./sncf-api.ts";
@@ -31,6 +31,20 @@ test("adsb.lol : route seulement si plausible", () => {
   assert.equal(r.arrivee.icao, "FMEE");
   assert.equal(convertirRouteset(ex.routesetExemple(false)), null);
   assert.equal(convertirRouteset([{ callsign: "X", airport_codes: "unknown", _airports: [] }]), null);
+  // En dernier recours, on garde aussi une route peu plausible (l'appli la vérifie ensuite).
+  assert.equal(convertirRouteset(ex.routesetExemple(false), true)!.arrivee.iata, "RUN");
+});
+
+test("hexdb.io : route d'après l'indicatif (ACA802) et détails de l'aéroport", () => {
+  assert.deepEqual(convertirRouteHexdb({ flight: "ACA802", route: "CYUL-LSGG", updatetime: 1700000000 }), { depart: "CYUL", arrivee: "LSGG" });
+  assert.deepEqual(convertirRouteHexdb({ flight: "X", route: "LFPG-LFML-LFMN" }), { depart: "LFPG", arrivee: "LFMN" });
+  assert.equal(convertirRouteHexdb({ status: "404", error: "Route not found" }), null);
+  assert.equal(convertirRouteHexdb("n/a"), null);
+  assert.equal(convertirRouteHexdb({ route: "LSGG-LSGG" }), null);
+  const geneve = convertirAeroportHexdb({ airport: "Geneva International Airport", country_code: "CH", iata: "GVA", icao: "LSGG", latitude: 46.2381, longitude: 6.1089, region_name: "Geneva" })!;
+  assert.equal(geneve.iata, "GVA");
+  assert.equal(geneve.latitude, 46.2381);
+  assert.equal(convertirAeroportHexdb({ status: "404" }), null);
 });
 
 test("Digitraffic : zone, conversion, fusion avec Open Waters", () => {
