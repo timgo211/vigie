@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  alertesDeLaGare, categorie, codeUIC, departsDeLaGare, garesDansZone, lireCSV, lireFluxTempsReel, lireGares, numeroTrain,
+  alertesDeLaGare, categorie, codeUIC, departsDeLaGare, estRoutier, garesDansZone, lireCSV, lireFluxTempsReel, lireGares, numeroTrain,
 } from "./trains.ts";
 import { alertesExemple, gtfsExemple, tripUpdatesExemple } from "./exemple-trains.ts";
 
@@ -14,6 +14,9 @@ test("lit les identifiants SNCF", () => {
   assert.equal(codeUIC("autre"), null);
   assert.equal(categorie("StopPoint:OCETGV INOUI-87391003"), "TGV INOUI");
   assert.equal(categorie("StopPoint:OCETrain TER-87391003"), "TER");
+  assert.equal(categorie("StopPoint:OCECar TER-87720045"), "Car TER");
+  assert.equal(estRoutier("Car TER"), true);
+  assert.equal(estRoutier("TER"), false);
   assert.equal(numeroTrain("OCESN8601F1234567:2026-12-06"), "8601");
 });
 
@@ -25,6 +28,10 @@ test("lit un CSV avec guillemets et virgules", () => {
 test("lit les gares du zip GTFS", () => {
   const gares = lireGares(gtfsExemple());
   assert.equal(gares.size, 4);
+  // La halte routière (desservie seulement par des cars TER) n'est pas une gare.
+  assert.equal(gares.has("87720045"), false);
+  // Une gare desservie par des trains et des cars reste une gare.
+  assert.equal(gares.has("87393009"), true);
   assert.deepEqual(gares.get("87391003"), { uic: "87391003", nom: "Paris Montparnasse", latitude: 48.84, longitude: 2.3195 });
   const zone = { latMin: 48.5, latMax: 49, lonMin: 2, lonMax: 2.5 };
   assert.deepEqual(garesDansZone(gares.values(), zone).map((g) => g.uic).sort(), ["87391003", "87393009"]);

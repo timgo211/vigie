@@ -41,6 +41,11 @@ export function codeUIC(stopId: string | null | undefined): string | null {
   return stopId?.match(/(\d{8})$/)?.[1] ?? null;
 }
 
+/** Catégorie d'un arrêt routier (car TER, autocar, bus de substitution…), pas ferroviaire. */
+export function estRoutier(cat: string): boolean {
+  return /^(car|autocar|bus)\b/i.test(cat.trim());
+}
+
 /** Extrait la catégorie d'un identifiant d'arrêt, ex. "StopPoint:OCETGV INOUI-87391003" → "TGV INOUI". */
 export function categorie(stopId: string | null | undefined): string | null {
   const brut = stopId?.match(/StopPoint:OCE(.+)-\d{8}$/)?.[1];
@@ -90,16 +95,24 @@ export function lireGares(zip: Uint8Array): Map<string, Gare> {
   const stops = fichiers["stops.txt"];
   if (!stops) throw new Error("stops.txt introuvable dans le GTFS");
   const gares = new Map<string, Gare>();
+  // Le GTFS SNCF contient aussi les arrêts des cars TER (« Halte Routière », « Gare Routière »…) :
+  // on note, pour chaque code, s'il a au moins un point d'arrêt de train, et s'il a un point de car.
+  const avecTrain = new Set<string>();
+  const avecCar = new Set<string>();
   for (const s of lireCSV(strFromU8(stops))) {
     const uic = codeUIC(s.stop_id);
     const latitude = Number(s.stop_lat);
     const longitude = Number(s.stop_lon);
     if (!uic || !Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+    const cat = categorie(s.stop_id);
+    if (cat) (estRoutier(cat) ? avecCar : avecTrain).add(uic);
     // On préfère la zone d'arrêt (location_type 1) ; sinon le premier point trouvé.
     if (s.location_type === "1" || !gares.has(uic)) {
       gares.set(uic, { uic, nom: s.stop_name.trim(), latitude, longitude });
     }
   }
+  // Arrêt desservi seulement par des cars : ce n'est pas une gare.
+  for (const uic of avecCar) if (!avecTrain.has(uic)) gares.delete(uic);
   return gares;
 }
 
