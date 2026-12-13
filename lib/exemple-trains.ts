@@ -11,6 +11,10 @@ StopPoint:OCETGV INOUI-87391003,"Paris Montparnasse",,48.84,2.3195,,,0,StopArea:
 StopArea:OCE87394007,"Chartres",,48.4484,1.4813,,,1,
 StopArea:OCE87571000,"Rennes",,48.1035,-1.6722,,,1,
 StopArea:OCE87393009,"Versailles Chantiers",,48.7955,2.1353,,,1,
+StopPoint:OCECar TER-87393009,"Versailles Chantiers",,48.7955,2.1353,,,0,StopArea:OCE87393009
+StopPoint:OCETrain TER-87393009,"Versailles Chantiers",,48.7955,2.1353,,,0,StopArea:OCE87393009
+StopArea:OCE87720045,"Domblans Halte Routière",,46.765,5.596,,,1,
+StopPoint:OCECar TER-87720045,"Domblans Halte Routière",,46.765,5.596,,,0,StopArea:OCE87720045
 `;
 
 /** Un petit zip GTFS avec 4 gares. */

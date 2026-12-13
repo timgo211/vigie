@@ -133,12 +133,15 @@ Conditions de Transitous : projet open source et non commercial, `User-Agent` av
 Les listes sont des fichiers fixes dans `public/donnees/` (chargés par la carte à partir du zoom 6) :
 
 - `aeroports.json` : OurAirports (domaine public), grands et moyens aéroports, plus les petits avec vols réguliers, avec leurs pistes ;
-- `ports.json` : UN/LOCODE des Nations unies (licence ODC-PDDL), lieux dont la fonction est « port ».
+- `ports.json` : UN/LOCODE des Nations unies (licence ODC-PDDL), lieux dont la fonction est « port »,
+  sans ceux qui ne sont pas au bord de l'eau (domaines viticoles, villages, coordonnées fausses), d'après la couche
+  « water » d'[Overture Maps](https://overturemaps.org) (données OpenStreetMap, ODbL) : voir `scripts/ports-eau.py`.
 
 Pour les mettre à jour, télécharger `airports.csv`, `runways.csv` (github.com/davidmegginson/ourairports-data) et `code-list.csv` (github.com/datasets/un-locode) dans un dossier, puis :
 
 ```
 node scripts/donnees-lieux.mjs <dossier>
+python3 scripts/ports-eau.py    # retire les ports loin de l'eau (pip install pyarrow fsspec aiohttp requests shapely numpy)
 ```
 
 ## Météo, 3D, statistiques, mode ciel, widget

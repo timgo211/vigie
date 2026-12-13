@@ -28,3 +28,13 @@ test("navires près d'un port : à quai, en approche, au départ", () => {
   const liste = naviresPresDe(havre, [b(1, 0.1, 0, null), b(2, 0.05, 10, 90), b(3, 0.15, 10, 90), b(4, 1, 10, 90)]);
   assert.deepEqual(liste.map((x) => [x.bateau.mmsi, x.mouvement]).sort((x, y) => Number(x[0]) - Number(y[0])), [[1, "à quai ou au mouillage"], [2, "en approche"], [3, "au départ"]]);
 });
+
+test("ports.json : pas de port en pleine campagne", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ids = new Set((JSON.parse(readFileSync("public/donnees/ports.json", "utf8")) as string[][]).map((p) => p[0]));
+  // Lavigny et Monnières (Jura) : villages sans eau, marqués « port » dans l'UN/LOCODE.
+  assert.equal(ids.has("FRGFV"), false);
+  assert.equal(ids.has("FRUJK"), false);
+  // Les vrais ports restent, en mer comme sur les fleuves.
+  for (const id of ["FRLEH", "FRMRS", "FRSXB", "FRLIO", "FRPKM"]) assert.equal(ids.has(id), true, id);
+});

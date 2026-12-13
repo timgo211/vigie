@@ -9,6 +9,7 @@
 //   https://github.com/datasets/un-locode
 //
 // Résultat : public/donnees/aeroports.json et public/donnees/ports.json.
+// Ensuite, lancer scripts/ports-eau.py pour retirer les « ports » qui ne sont pas au bord de l'eau.
 // Le format compact (des listes plutôt que des objets) est décrit dans lib/lieux.ts.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
