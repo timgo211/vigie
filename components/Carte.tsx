@@ -19,7 +19,7 @@ import { lire, ecrire } from "@/lib/memoire-appareil.ts";
 import { CLE_ECONOMIE, intervalleCarte, pageVisible, rechargerBateaux, POSITION_ECONOME, useEconomie } from "@/lib/economie.ts";
 import { arbresVersGeoJSON, CLASSES_VEGETATION, CLASSES_VOIES, DETAIL_ARBRES, garderTuilesProches, planterArbres, type Tuile, type Vegetation } from "@/lib/arbres.ts";
 import { COULOIR, COULOIR_VILLE, couloirARefaire, couloirDevant, filtreHorsCouloir, pointVers, type Couloir, type ReglageCouloir } from "@/lib/cabine.ts";
-import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, enMetres, RAILS, VOIE } from "@/lib/voie.ts";
+import { accrocherALaVoie, altitudeCabine, decalageGauche, DEMI_VOIE_M, enMetres, RAILS, VOIE } from "@/lib/voie.ts";
 import { DOUCEUR_RECUE, DOUCEUR_TRAIN, imagesCockpit, predire, PROLONGER_MAX_MS, rapprocher, type Camera, type Suivi } from "@/lib/pilote.ts";
 import { EXPRESSION_FACADE, EXPRESSION_TOIT, facades } from "@/lib/facades.ts";
 import { activerVeille, arreterVeille, notifier, notificationsPossibles, preparerNotifications } from "@/lib/notifications.ts";
@@ -186,14 +186,29 @@ function garesVersGeoJSON(gares: Gare[]): GeoJSON.FeatureCollection {
 }
 
 /** Trains en mouvement → GeoJSON. */
-function trainsVersGeoJSON(trains: Train[]): GeoJSON.FeatureCollection {
+/** Écart (pixels) entre un train et son tracé sur la carte, vers la gauche de son sens de marche. */
+const DECALAGE_TRAIN_PX = 9;
+
+/**
+ * `orientation` : rotation de la carte. Chaque train est un peu décalé vers la gauche de son sens
+ * de marche (double voie, circulation à gauche) : deux trains qui se croisent sur le même tracé
+ * ne se superposent plus. Les icônes sont agrandies de 0,7 au zoom 9 et le texte fait 11 px.
+ */
+function trainsVersGeoJSON(trains: Train[], orientation = 0): GeoJSON.FeatureCollection {
   return {
     type: "FeatureCollection",
-    features: trains.map((t) => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [t.longitude, t.latitude] },
-      properties: { id: t.id, nom: t.nom, urbain: t.urbain === true },
-    })),
+    features: trains.map((t) => {
+      const [dx, dy] = t.urbain ? [0, 0] : decalageGauche(t.cap, orientation, DECALAGE_TRAIN_PX);
+      return {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [t.longitude, t.latitude] },
+        properties: {
+          id: t.id, nom: t.nom, urbain: t.urbain === true,
+          decalageIcone: [dx / 0.7, dy / 0.7],
+          decalageTexte: [dx / 11, 1.3 + dy / 11],
+        },
+      };
+    }),
   };
 }
 
@@ -1368,7 +1383,8 @@ export default function Carte() {
             "text-field": ["step", ["zoom"], "", 9, ["get", "nom"]],
             "text-font": ["Noto Sans Regular"],
             "text-size": 11,
-            "text-offset": [0, 1.3],
+            "text-offset": ["coalesce", ["get", "decalageTexte"], ["literal", [0, 1.3]]],
+            "icon-offset": ["coalesce", ["get", "decalageIcone"], ["literal", [0, 0]]],
             "text-optional": true,
           } as never,
           paint: peintureTexte,
@@ -1719,6 +1735,7 @@ export default function Carte() {
       .filter((x) => !(vue === "cockpit" && !("hex" in objet3d) && x.d < 0.15))
       .sort((a, b) => a.d - b.d)
       .slice(0, 40);
+    let accroches = 0; // lire les voies coûte : seulement les 8 trains les plus proches
     const features = proches.flatMap(({ o }) => {
       const genre = genreObjet(o);
       const estAvion = "hex" in o;
@@ -1727,7 +1744,14 @@ export default function Carte() {
       const sol = carte.queryTerrainElevation([o.longitude, o.latitude]) ?? 0;
       const base = estAvion && typeof o.altitude === "number" ? Math.max(0, o.altitude * 0.3048 - sol / ACCENT_RELIEF) : 0;
       const couleur = estAvion ? "#fbbf24" : "mmsi" in o ? "#2dd4bf" : couleurRoulant(o, genre);
-      return maquette(genre, o.longitude, o.latitude, o.cap ?? 0, base, agrandissement(genre, zoom, o.latitude, PIXELS_MIN[genre] ?? 40), couleur);
+      // Autre train vu de près : posé sur SA voie (celle de gauche dans son sens de marche),
+      // comme notre cabine. Sinon, sur le tracé simplifié, il semblait rouler sur notre voie.
+      let { longitude, latitude } = o;
+      if (!estAvion && !("mmsi" in o) && !o.urbain && zoom >= 13 && o.cap !== null && accroches++ < 8 && distanceKm(objet3d, o) < 5) {
+        const sur = accrocherALaVoie(o, o.cap, voiesProches(carte, o.longitude, o.latitude));
+        if (sur) ({ longitude, latitude } = sur);
+      }
+      return maquette(genre, longitude, latitude, o.cap ?? 0, base, agrandissement(genre, zoom, o.latitude, PIXELS_MIN[genre] ?? 40), couleur);
     });
     source.setData({ type: "FeatureCollection", features });
   }, [vue, objet3d, avionsVisibles, bateauxVisibles, trainsVisibles, carteChargee]);
@@ -1755,7 +1779,14 @@ export default function Carte() {
     (carteRef.current?.getSource("ports") as GeoJSONSource | undefined)?.setData(portsVersGeoJSON(ports));
   }, [ports, carteChargee]);
   useEffect(() => {
-    (carteRef.current?.getSource("trains") as GeoJSONSource | undefined)?.setData(trainsVersGeoJSON(trainsVisibles));
+    const carte = carteRef.current;
+    const source = carte?.getSource("trains") as GeoJSONSource | undefined;
+    if (!carte || !source) return;
+    // Le décalage des trains dépend de la rotation de la carte : on le refait quand elle tourne.
+    const remplir = () => source.setData(trainsVersGeoJSON(trainsVisibles, carte.getBearing()));
+    remplir();
+    carte.on("rotateend", remplir);
+    return () => { carte.off("rotateend", remplir); };
   }, [trainsVisibles, carteChargee]);
 
   // 3 bis. Charger les détails du vol de l'avion choisi.

@@ -20,6 +20,13 @@ export const VOIE = {
   bonusMemeVoieM: 25,
   /** À moins de cette distance du prolongement de la voie d'avant, c'est la même voie. */
   memeVoieM: 2.5,
+  /**
+   * Voies d'une même ligne (double voie) : leurs axes sont à 3,5 à 4,5 m. On cherche une voie
+   * voisine parallèle jusqu'à cette distance de la voie trouvée.
+   */
+  voisineM: 6,
+  /** Une voie voisine fait au plus cet angle (degrés) avec la voie trouvée. */
+  voisineAngleDeg: 12,
   /** Hauteur des yeux du conducteur au-dessus des rails (poste de conduite d'un TER, d'un TGV). */
   hauteurYeuxM: 3,
   /** Points du relief regardés devant la cabine (pour ne pas s'enfoncer dans une pente). */
@@ -82,6 +89,7 @@ function biais(a: number, b: number): number {
  * `rayonM`), avec la direction de la voie à cet endroit, dans le sens de marche du train.
  * « Mieux placé » : le plus proche, en préférant les voies parallèles au cap (celles qui
  * croisent sont ignorées) et la voie suivie au tour d'avant (`precedent`).
+ * Sur une double voie (`gauche`), la voie de gauche dans le sens de marche, comme en France.
  * null s'il n'y a pas de voie assez proche.
  */
 export function accrocherALaVoie(
@@ -90,6 +98,7 @@ export function accrocherALaVoie(
   lignes: [number, number][][],
   rayonM = VOIE.rayonAccrocheM,
   precedent: PointCap | null = null,
+  gauche = true,
 ): PointCap | null {
   const mLon = M_PAR_DEGRE * Math.cos((position.latitude * Math.PI) / 180);
   const enM = (p: [number, number]): [number, number] => [(p[0] - position.longitude) * mLon, (p[1] - position.latitude) * M_PAR_DEGRE];
@@ -119,7 +128,31 @@ export function accrocherALaVoie(
   if (!meilleur) return null;
   // La voie se parcourt dans les deux sens : on garde celui du train.
   const sens = cap === null || ecartCap(meilleur.dir, cap) <= 90 ? meilleur.dir : (meilleur.dir + 180) % 360;
-  return { longitude: position.longitude + meilleur.x / mLon, latitude: position.latitude + meilleur.y / M_PAR_DEGRE, cap: sens };
+  let { x, y } = meilleur;
+  // Double voie : en France, les trains roulent à gauche. Deux trains de sens opposés sont
+  // donc sur deux voies différentes ; sans ça, ils s'accrochaient à la même et se fonçaient dessus.
+  // On prend la voie voisine la plus à gauche (dans le sens de marche), s'il y en a une.
+  if (gauche && cap !== null) {
+    const a = (sens * Math.PI) / 180;
+    const gx = -Math.cos(a), gy = Math.sin(a); // vecteur « à gauche » (est, nord)
+    let mieux = 0;
+    for (const ligne of lignes) {
+      for (let k = 1; k < ligne.length; k++) {
+        const [ax, ay] = enM(ligne[k - 1]);
+        const [bx, by] = enM(ligne[k]);
+        const l2 = (bx - ax) ** 2 + (by - ay) ** 2;
+        if (l2 === 0 || biais(direction(ax, ay, bx, by), sens) > VOIE.voisineAngleDeg) continue;
+        // Point de ce segment le plus proche du point trouvé.
+        const t = Math.max(0, Math.min(1, ((meilleur.x - ax) * (bx - ax) + (meilleur.y - ay) * (by - ay)) / l2));
+        const px = ax + t * (bx - ax), py = ay + t * (by - ay);
+        const d = Math.hypot(px - meilleur.x, py - meilleur.y);
+        const cote = (px - meilleur.x) * gx + (py - meilleur.y) * gy;
+        if (d > VOIE.voisineM || cote < 1.5 || cote < d * 0.8 || cote <= mieux) continue;
+        mieux = cote; x = px; y = py;
+      }
+    }
+  }
+  return { longitude: position.longitude + x / mLon, latitude: position.latitude + y / M_PAR_DEGRE, cap: sens };
 }
 
 /**
@@ -131,4 +164,18 @@ export function altitudeCabine(reliefs: (number | null)[], derniere: number | nu
   const connus = reliefs.filter((e): e is number => typeof e === "number" && Number.isFinite(e));
   if (connus.length === 0) return derniere;
   return Math.max(...connus) + hauteurYeuxM;
+}
+
+/**
+ * Décalage (pixels écran, x vers la droite, y vers le bas) d'un train sur la carte : vers la
+ * gauche de son sens de marche, comme sur une double voie en France. Ainsi deux trains de sens
+ * opposés sur le même tracé sont côte à côte au lieu de se superposer. `orientation` : rotation
+ * de la carte (0 = nord en haut). Cap inconnu : pas de décalage.
+ */
+export function decalageGauche(cap: number | null, orientation: number, px: number): [number, number] {
+  if (cap === null || !Number.isFinite(cap)) return [0, 0];
+  const a = ((cap - orientation) * Math.PI) / 180;
+  // Sens de marche à l'écran : (sin a, -cos a) ; sa gauche : (-cos a, -sin a).
+  const r = (v: number) => Math.round(v * 100) / 100 + 0;
+  return [r(-Math.cos(a) * px), r(-Math.sin(a) * px)];
 }
