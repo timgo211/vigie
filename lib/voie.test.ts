@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accrocherALaVoie, altitudeCabine, DEMI_VOIE_M, ecartCap, enMetres, RAILS, VOIE } from "./voie.ts";
+import { accrocherALaVoie, altitudeCabine, decalageGauche, DEMI_VOIE_M, ecartCap, enMetres, RAILS, VOIE } from "./voie.ts";
 
 const M = 111_320;
 const lat = 49;
@@ -71,9 +71,10 @@ test("accrocherALaVoie : reste sur la voie suivie au tour d'avant", () => {
   const v46: [number, number][] = [[1.99, lat + 46 / M], [2.01, lat + 46 / M]];
   const v50: [number, number][] = [[1.99, lat + 50 / M], [2.01, lat + 50 / M]];
   const precedent = { longitude: 2 - 300 / mLon, latitude: lat + 50 / M, cap: 90 };
-  const r = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50], VOIE.rayonAccrocheM, precedent);
+  // (Sans le choix de la voie de gauche, testé plus bas, qui l'emporte sur une double voie.)
+  const r = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50], VOIE.rayonAccrocheM, precedent, false);
   assert.ok(r && Math.abs((r.latitude - lat) * M - 50) < 0.01, "toujours celle à 50 m");
-  const sans = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50]);
+  const sans = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [v46, v50], VOIE.rayonAccrocheM, null, false);
   assert.ok(sans && Math.abs((sans.latitude - lat) * M - 46) < 0.01, "sans tour d'avant : la plus proche");
 });
 
@@ -104,4 +105,36 @@ test("RAILS : voie normale à l'échelle", () => {
   // Traverses de 0,26 m tous les 0,6 m.
   assert.ok(Math.abs(RAILS.traversesTirets[0] * RAILS.traverseM - 0.26) < 1e-9);
   assert.ok(Math.abs((RAILS.traversesTirets[0] + RAILS.traversesTirets[1]) * RAILS.traverseM - 0.598) < 1e-9);
+});
+
+test("accrocherALaVoie : double voie, chaque sens sur la voie de gauche (circulation à gauche)", () => {
+  // Deux voies est-ouest, axes à 4 m : la voie nord à 20 m, la voie sud à 16 m au nord du point.
+  const nord: [number, number][] = [[1.99, lat + 20 / M], [2.01, lat + 20 / M]];
+  const sud: [number, number][] = [[1.99, lat + 16 / M], [2.01, lat + 16 / M]];
+  // Vers l'est, la gauche est au nord ; vers l'ouest, au sud.
+  const est = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [sud, nord]);
+  const ouest = accrocherALaVoie({ longitude: 2, latitude: lat }, 270, [sud, nord]);
+  assert.ok(Math.abs((est!.latitude - lat) * M - 20) < 0.01, `vers l'est : voie nord (${(est!.latitude - lat) * M})`);
+  assert.ok(Math.abs((ouest!.latitude - lat) * M - 16) < 0.01, `vers l'ouest : voie sud (${(ouest!.latitude - lat) * M})`);
+  // Même si la position estimée tombe juste sur la voie de droite.
+  const surDroite = accrocherALaVoie({ longitude: 2, latitude: lat + 16 / M }, 90, [sud, nord]);
+  assert.ok(Math.abs((surDroite!.latitude - lat) * M - 20) < 0.01, "revient sur la voie de gauche");
+  // Option coupée : la plus proche.
+  const sans = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [sud, nord], VOIE.rayonAccrocheM, null, false);
+  assert.ok(Math.abs((sans!.latitude - lat) * M - 16) < 0.01);
+  // Voie unique : on reste dessus. Voie parallèle à 30 m (une autre ligne) : pas une voisine.
+  const loin: [number, number][] = [[1.99, lat + 46 / M], [2.01, lat + 46 / M]];
+  const seule = accrocherALaVoie({ longitude: 2, latitude: lat }, 90, [sud, loin]);
+  assert.ok(Math.abs((seule!.latitude - lat) * M - 16) < 0.01);
+});
+
+test("decalageGauche : vers la gauche du sens de marche, à l'écran", () => {
+  assert.deepEqual(decalageGauche(0, 0, 10), [-10, 0], "vers le nord : à gauche = ouest");
+  assert.deepEqual(decalageGauche(90, 0, 10), [0, -10], "vers l'est : à gauche = nord (haut)");
+  assert.deepEqual(decalageGauche(180, 0, 10), [10, 0]);
+  assert.deepEqual(decalageGauche(90, 90, 10), [-10, 0], "carte tournée de 90°");
+  assert.deepEqual(decalageGauche(null, 0, 10), [0, 0]);
+  // Deux trains de sens opposés : décalés de part et d'autre.
+  const [a, b] = [decalageGauche(329, 0, 9), decalageGauche(149, 0, 9)];
+  assert.ok(Math.abs(a[0] + b[0]) < 0.02 && Math.abs(a[1] + b[1]) < 0.02);
 });
