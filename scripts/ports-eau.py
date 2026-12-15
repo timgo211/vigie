@@ -6,8 +6,12 @@ en Bourgogne, par exemple). On mesure donc la distance de chaque port à une vra
 d'après la couche « water » d'Overture Maps (données OpenStreetMap, licence ODbL), et on garde :
 
 - les ports à 5 km au plus de la mer (océan, mer, baie, détroit, lagune, chenal, bassin de port) ;
-- sinon ceux à 1,8 km au plus d'un fleuve, d'une rivière, d'un canal ou d'un lac
-  (4 km si le lieu est aussi gare, route, aéroport ou poste : grande ville, coordonnées au centre).
+- sinon ceux à 1,8 km au plus d'un fleuve, d'une rivière, d'un canal ou d'un lac ;
+- sinon, si le lieu est aussi gare, route, aéroport ou poste (grande ville, coordonnées au centre),
+  ceux à 5 km au plus d'une grande étendue d'eau : fleuve assez large pour être tracé en surface
+  ou lac d'au moins GRANDE km². Un ruisseau tracé en simple ligne ne suffit pas (Étalans, Doubs).
+
+Quelques vrais ports placés trop loin de leur quai par l'UN/LOCODE sont gardés d'office (VRAIS_PORTS).
 
 Les ruisseaux, fossés, mares et piscines ne comptent pas.
 
@@ -29,7 +33,10 @@ MARGE = 0.05  # degrés autour de chaque port (~5 km)
 MER = {"ocean/ocean", "physical/sea", "physical/bay", "physical/strait", "lake/lagoon",
        "water/tidal_channel", "water/fairway", "water/dock"}
 INTERIEUR = {"river/river", "canal/canal", "lake/lake"}
-SEUIL_MER, SEUIL_INTERIEUR, SEUIL_VILLE = 5, 1.8, 4
+SEUIL_MER, SEUIL_INTERIEUR, SEUIL_VILLE = 5, 1.8, 5
+GRANDE = 0.2  # km² : surface d'eau intérieure qui compte comme fleuve large ou vrai lac
+# Vrais ports dont les coordonnées UN/LOCODE tombent au centre-ville, loin du quai.
+VRAIS_PORTS = {"CNYAT", "CNGLN", "CNFLG", "DEKRE", "RUKNY", "SEENK", "BRPVH", "BRPEO", "BRPET", "BRSSI", "PFNHV"}
 
 
 def derniere_version():
@@ -81,6 +88,8 @@ def mesurer(cle, groupes, px, py):
                 if d < 5:
                     o = out.setdefault(int(i), {})
                     o[sorte] = min(o.get(sorte, 99), round(float(d), 2))
+                    if sorte in INTERIEUR and forme.area >= GRANDE:
+                        o["grande"] = min(o.get("grande", 99), round(float(d), 2))
     return out
 
 
@@ -109,11 +118,13 @@ def distances(ports):
 
 
 def au_bord_de_l_eau(port, dist):
+    if port[0] in VRAIS_PORTS:
+        return True
     d = dist.get(port[0], {})
     mer = min([v for s, v in d.items() if s in MER] or [99])
     interieur = min([v for s, v in d.items() if s in INTERIEUR] or [99])
     ville = any(c in port[6][1:5] for c in "2345")
-    return mer <= SEUIL_MER or interieur <= (SEUIL_VILLE if ville else SEUIL_INTERIEUR)
+    return mer <= SEUIL_MER or interieur <= SEUIL_INTERIEUR or (ville and d.get("grande", 99) <= SEUIL_VILLE)
 
 
 if __name__ == "__main__":
