@@ -86,6 +86,23 @@ export const TRAINS_CONNUS: { cle: string; motif: RegExp; nom: string; fr: strin
   { cle: "s-bahn", motif: /\bS-?Bahn\b|^S\s?\d{1,2}$/i, nom: "S-Bahn", fr: "S-Bahn", en: "S-Bahn" },
 ];
 
+/**
+ * Réseaux de tram-trains (des trams qui roulent aussi sur les voies de chemin de fer), reconnus
+ * à leur opérateur : leurs lignes s'appellent « S1 », « S52 »… comme des S-Bahn, et Transitous
+ * les classe en « Régional ». L'ordre compte (le plus précis d'abord).
+ */
+export const TRAMS_TRAINS: { cle: string; motif: RegExp; nom: string; fr: string; en: string }[] = [
+  { cle: "stadtbahn-karlsruhe", motif: /Albtal-Verkehrs|Verkehrsbetriebe Karlsruhe|^(AVG|VBK)$/i, nom: "Stadtbahn de Karlsruhe", fr: "Stadtbahn de Karlsruhe", en: "Karlsruhe Stadtbahn" },
+  { cle: "saarbahn", motif: /Saarbahn/i, nom: "Saarbahn", fr: "Saarbahn", en: "Saarbahn" },
+  { cle: "tram-train", motif: /tram-?train|RegioTram|City-?Bahn Chemnitz/i, nom: "Tram-train", fr: "Tram-train", en: "Tram-train" },
+];
+
+/** Le réseau de tram-trains d'un opérateur (« Albtal-Verkehrs-Gesellschaft mbH » → Stadtbahn de Karlsruhe), ou null. */
+export function tramTrain(operateur: string | null | undefined): (typeof TRAMS_TRAINS)[number] | null {
+  const o = operateur?.trim();
+  return o ? TRAMS_TRAINS.find((t) => t.motif.test(o)) ?? null : null;
+}
+
 /** Le service connu d'un train d'après son nom (« TGV INOUI 6211 » → TGV inOui), ou null. */
 export function serviceTrain(nom: string): (typeof TRAINS_CONNUS)[number] | null {
   return TRAINS_CONNUS.find((t) => t.motif.test(nom.trim())) ?? null;

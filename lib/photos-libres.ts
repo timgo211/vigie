@@ -13,7 +13,7 @@
 //   d'après le nom du train. Les horaires ouverts ne donnent pas le numéro de rame.
 //
 // Ce fichier ne contient que les calculs (testable sans réseau).
-import { SUJETS_WIKI, TRAINS_CONNUS, cleSujet } from "./fiche-stats.ts";
+import { SUJETS_WIKI, TRAINS_CONNUS, TRAMS_TRAINS, cleSujet, tramTrain } from "./fiche-stats.ts";
 
 export { TRAINS_CONNUS };
 
@@ -59,14 +59,30 @@ type PageCommons = {
     extmetadata?: Record<string, { value?: string } | undefined> }[];
 };
 
-/** Choisit la première vraie photo (JPEG, PNG ou WebP, pas une carte en SVG) d'une réponse Commons. */
-export function convertirCommons(reponse: unknown, sujet: string): PhotoLibre | null {
+/**
+ * Nom de fichier d'un schéma, d'une carte ou d'un logo (pas d'une photo). L'article anglais
+ * « S-Bahn » a pour image un schéma « Stadt / City » en PNG : il s'affichait comme photo de train.
+ */
+const NON_PHOTO = /sch[ée]ma|diagram|scheme|map\b|karte|plan\b|logo|netz|network|r[ée]seau|liniennetz|piktogramm|pictogram|icon|symbol|signet/i;
+
+/** true si le fichier est une vraie photo : JPEG ou WebP, et pas un schéma d'après son nom. */
+export function estPhoto(fichier: string, mime: string | undefined): boolean {
+  return /^image\/(jpeg|webp)$/.test(mime ?? "") && !NON_PHOTO.test(fichier.replace(/[_-]/g, " "));
+}
+
+/**
+ * Choisit la première vraie photo (JPEG, PNG ou WebP, pas une carte en SVG) d'une réponse Commons.
+ * `photosSeulement` : refuse aussi les PNG et les schémas (voir estPhoto), pour les photos de train
+ * prises dans un article Wikipédia (souvent illustré par un schéma ou un logo).
+ */
+export function convertirCommons(reponse: unknown, sujet: string, photosSeulement = false): PhotoLibre | null {
   const pages = (reponse as { query?: { pages?: PageCommons[] } })?.query?.pages;
   if (!Array.isArray(pages)) return null;
   for (const page of [...pages].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))) {
     const info = page.imageinfo?.[0];
     if (page.missing || !info?.thumburl || !info.descriptionurl) continue;
     if (!/^image\/(jpeg|png|webp)$/.test(info.mime ?? "")) continue;
+    if (photosSeulement && !estPhoto(page.title ?? info.descriptionurl, info.mime)) continue;
     if (!/^https:\/\//.test(info.thumburl) || !/^https:\/\//.test(info.descriptionurl)) continue;
     const meta = info.extmetadata ?? {};
     const auteur = texteBrut(meta.Artist?.value ?? "").slice(0, 80) || null;
@@ -124,14 +140,22 @@ type SujetTrain = { cle: string; nom: string; fr: string; en: string };
  */
 export function sujetsTrain(nom: string, genre: string, operateur?: string | null): SujetTrain[] {
   const sujets: SujetTrain[] = [];
-  const garder = (t: SujetTrain) => sujets.push({ cle: t.cle, nom: t.nom, fr: t.fr, en: t.en });
+  const garder = (t: SujetTrain) => { if (!sujets.some((x) => x.cle === t.cle)) sujets.push({ cle: t.cle, nom: t.nom, fr: t.fr, en: t.en }); };
+  // Un tram-train (Stadtbahn de Karlsruhe…) passe avant le nom : sa ligne « S52 » n'est pas un S-Bahn.
+  const tram = tramTrain(operateur);
+  if (tram) {
+    garder(tram);
+    garder(TRAMS_TRAINS.find((t) => t.cle === "tram-train")!);
+  }
   // « IC 3301 » de la SNCF = Intercités (ailleurs, IC est trop vague : on passe au genre).
   const connu = /^IC\s?\d/.test(nom.trim()) && /SNCF/i.test(operateur ?? "")
     ? TRAINS_CONNUS.find((t) => t.cle === "intercites")
     : TRAINS_CONNUS.find((t) => t.motif.test(nom.trim())) ?? TRAINS_CONNUS.find((t) => !!operateur && t.motif.test(operateur));
-  if (connu) garder(connu);
+  if (connu && !(tram && connu.cle === "s-bahn")) garder(connu);
   const cle = cleSujet("train", genre) ?? cleSujet("urbain", genre);
   if (cle) garder({ cle, ...SUJETS_WIKI[cle] });
+  // S-Bahn classé « Régional » : l'article du train de banlieue en dernier secours.
+  if (!tram && connu?.cle === "s-bahn") garder({ cle: "train-banlieue", ...SUJETS_WIKI["train-banlieue"] });
   return sujets;
 }
 

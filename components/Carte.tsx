@@ -203,7 +203,7 @@ function trainsVersGeoJSON(trains: Train[], orientation = 0): GeoJSON.FeatureCol
         type: "Feature",
         geometry: { type: "Point", coordinates: [t.longitude, t.latitude] },
         properties: {
-          id: t.id, nom: t.nom, urbain: t.urbain === true,
+          id: t.id, nom: t.nom, urbain: t.urbain === true, local: t.local === true,
           decalageIcone: [dx / 0.7, dy / 0.7],
           decalageTexte: [dx / 11, 1.3 + dy / 11],
         },
@@ -239,6 +239,10 @@ const ZOOM_MIN_LIEUX = 6;
 
 /** Les trains en mouvement ne sont demandés qu'à partir de ce zoom. */
 const ZOOM_MIN_TRAINS = 5;
+/** Les trains de proximité (S-Bahn, tram-trains) ne sont montrés qu'à partir de ce zoom… */
+const ZOOM_MIN_TRAINS_LOCAUX = 10;
+/** … et leur nom à partir de celui-ci. */
+const ZOOM_NOM_TRAINS_LOCAUX = 12;
 /** Les bus, trams et métros ne sont montrés qu'à partir de ce zoom (sinon, des milliers). */
 const ZOOM_MIN_URBAINS = 11;
 /** On redemande les tronçons de trains au plus une fois par minute. */
@@ -1372,15 +1376,19 @@ export default function Carte() {
         });
 
         // Les trains en mouvement (position estimée) : rond violet, nom au zoom 9.
+        // Trains de proximité (S-Bahn, tram-trains) : cachés avant le zoom 10, puis plus petits,
+        // nom au zoom 12. Autour de Karlsruhe, des dizaines de S1, S2, S5… couvraient la carte.
         carte.addSource("trains", { type: "geojson", data: trainsVersGeoJSON([]) });
+        const local = ["get", "local"];
         carte.addLayer({
           id: "trains", type: "symbol", source: "trains",
+          filter: ["any", ["!", ["to-boolean", local]], [">=", ["zoom"], ZOOM_MIN_TRAINS_LOCAUX]] as never,
           layout: {
             "icon-image": ["case", ["get", "urbain"], "bus", "train"],
-            "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.4, 9, 0.7],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.4, 9, 0.7, 12, ["case", local, 0.55, 0.7]],
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
-            "text-field": ["step", ["zoom"], "", 9, ["get", "nom"]],
+            "text-field": ["step", ["zoom"], "", 9, ["case", local, "", ["get", "nom"]], ZOOM_NOM_TRAINS_LOCAUX, ["get", "nom"]],
             "text-font": ["Noto Sans Regular"],
             "text-size": 11,
             "text-offset": ["coalesce", ["get", "decalageTexte"], ["literal", [0, 1.3]]],

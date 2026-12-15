@@ -56,7 +56,7 @@ async function photoTrain(sujets: ReturnType<typeof sujetsTrain>): Promise<Photo
     for (const [langue, titre] of [["fr", sujet.fr], ["en", sujet.en]] as const) {
       const fichier = convertirImageArticle(await lireJSON(adresseImageArticle(langue, titre)));
       if (!fichier) continue;
-      const photo = convertirCommons(await lireJSON(adresseFichierCommons(fichier)), sujet.nom);
+      const photo = convertirCommons(await lireJSON(adresseFichierCommons(fichier)), sujet.nom, true);
       if (photo) return photo;
     }
   }
