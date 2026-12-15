@@ -93,6 +93,12 @@ export function segmentsExemple(maintenant = Date.now()): import("./trains-monde
       trace: [[0.125, 49.493], [0.6, 49.5], [1.094, 49.449], [2.325, 48.876]],
     },
     {
+      // Un tram-train (ligne « S52 », train de proximité) : caché de loin, petit de près.
+      id: "demo-s52", nom: "S52", genre: "Régional", depuis: "Paris Saint-Lazare", vers: "Saint-Germain-en-Laye",
+      depart: debut, arrivee: debut + 40 * 60_000, retardMin: 0, tempsReel: true, local: true,
+      trace: [[2.325, 48.876], [2.2, 48.89], [2.094, 48.898]],
+    },
+    {
       // Un bus dans Paris (boulevard Saint-Michel, vers le nord), pour le cockpit en ville.
       id: "demo-bus", nom: "38", genre: "Bus", depuis: "Port-Royal", vers: "Gare du Nord",
       depart: maintenant - 3 * 60_000, arrivee: maintenant + 8 * 60_000, retardMin: 0, tempsReel: true,

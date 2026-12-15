@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { vitesseMoyenne, alleger, couperAuCreneau, convertirDetailsTrain, convertirSegments, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
+import { vitesseMoyenne, alleger, couperAuCreneau, convertirDetailsTrain, convertirSegments, estTrainLocal, couperTrace, decoderTrace, pointSurTrace, trainsMaintenant } from "./trains-monde.ts";
 
 test("decoderTrace lit l'exemple officiel Google", () => {
   // Exemple de la documentation : (38.5, -120.2), (40.7, -120.95), (43.252, -126.453)
@@ -133,4 +133,17 @@ test("couperAuCreneau : tracé réduit au créneau, même position du train à c
   }
   // Un tronçon entièrement dans le créneau reste tel quel.
   assert.equal(couperAuCreneau({ ...s, depart: debut, arrivee: fin }, debut, fin).trace.length, 300);
+});
+
+test("trains de proximité : S-Bahn, tram-trains et trains de banlieue, pas les RE ni les ICE", () => {
+  for (const nom of ["S1", "S 12", "S52", "S5 (85123)", "S-Bahn 4"]) assert.equal(estTrainLocal(nom, "Régional"), true, nom);
+  for (const nom of ["RE 4711", "RB41 (15943)", "MEX17 (19554)", "ICE 9575", "SE 12", "Sprinter"]) assert.equal(estTrainLocal(nom, "Régional"), false, nom);
+  assert.equal(estTrainLocal("RER A", "Train de banlieue"), true);
+  const trace = "_p~iF~ps|U_ulLnnqC_mqNvxq`@";
+  const segments = convertirSegments([
+    { mode: "REGIONAL_RAIL", trips: [{ tripId: "s52", displayName: "S52" }], departure: "2026-12-15T15:43:00Z", arrival: "2026-12-15T15:44:00Z", polyline: trace },
+    { mode: "REGIONAL_RAIL", trips: [{ tripId: "re", displayName: "RE 1" }], departure: "2026-12-15T15:43:00Z", arrival: "2026-12-15T15:44:00Z", polyline: trace },
+    { mode: "TRAM", trips: [{ tripId: "t", displayName: "S2" }], departure: "2026-12-15T15:43:00Z", arrival: "2026-12-15T15:44:00Z", polyline: trace },
+  ]);
+  assert.deepEqual(segments.map((s) => [s.id, s.local === true, s.urbain === true]), [["s52", true, false], ["re", false, false], ["t", false, true]]);
 });

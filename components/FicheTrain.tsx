@@ -4,6 +4,7 @@ import type { DetailsTrain, Train } from "@/lib/trains-monde.ts";
 import FicheRepliee, { BoutonPartager, BoutonReduire, BoutonsVue } from "./FicheRepliee";
 import Onglets from "./Onglets";
 import PhotoLibre from "./PhotoLibre";
+import { tramTrain } from "@/lib/fiche-stats.ts";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -107,7 +108,7 @@ export default function FicheTrain({ train, details, surFermer, replie, surRedui
       />
       <h2>{train.nom}</h2>
       <Onglets historique={historique}>
-      <p className="fiche-note">{train.genre}</p>
+      <p className="fiche-note">{tramTrain(details?.operateur) ? "Tram-train" : train.genre}</p>
       <PhotoLibre
         adresse={details !== null ? adressePhoto(train, details.operateur) : null}
         alt={`Photo du type de train ${train.nom}`}

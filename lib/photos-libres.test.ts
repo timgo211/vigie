@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  adresseCategorieCommons, convertirCommons, convertirEntiteWikidata, convertirImageArticle, convertirRechercheWikidata,
+  adresseCategorieCommons, convertirCommons, convertirEntiteWikidata, estPhoto, convertirImageArticle, convertirRechercheWikidata,
   imoValide, sujetTrain, sujetsTrain, texteBrut,
 } from "./photos-libres.ts";
 
@@ -68,4 +68,23 @@ test("image d'un article Wikipédia", () => {
 test("train : le genre sert de secours après le service", () => {
   assert.deepEqual(sujetsTrain("TER 3105", "Régional").map((s) => s.cle), ["ter", "train-regional"]);
   assert.deepEqual(sujetsTrain("38", "Bus").map((s) => s.cle), ["urbain-bus"]);
+});
+
+test("train : un tram-train passe avant le S-Bahn, un S-Bahn a le train de banlieue en secours", () => {
+  assert.deepEqual(sujetsTrain("S52", "Régional", "Albtal-Verkehrs-Gesellschaft mbH").map((s) => s.cle),
+    ["stadtbahn-karlsruhe", "tram-train", "train-regional"]);
+  assert.deepEqual(sujetsTrain("S1", "Régional", "DB Regio AG").map((s) => s.cle), ["s-bahn", "train-regional", "train-banlieue"]);
+  assert.deepEqual(sujetsTrain("S 3", "Train de banlieue").map((s) => s.cle), ["s-bahn", "train-banlieue"]);
+});
+
+test("photo de train : pas de schéma, de carte ni de logo", () => {
+  assert.equal(estPhoto("File:Heilbronn_Harmonie_Stadtbahn_2001-09-15.jpg", "image/jpeg"), true);
+  assert.equal(estPhoto("File:S-Bahn-Schema.png", "image/png"), false);
+  assert.equal(estPhoto("File:S-Bahn diagram.jpg", "image/jpeg"), false);
+  assert.equal(estPhoto("File:Liniennetz_KVV.jpg", "image/jpeg"), false);
+  assert.equal(estPhoto("File:Logo_TER.svg", "image/svg+xml"), false);
+  const page = (title: string, mime: string) => ({ title, index: 1, imageinfo: [{ thumburl: "https://u/x", descriptionurl: "https://u/p", mime }] });
+  const schema = { query: { pages: [page("File:Stadt City.png", "image/png")] } };
+  assert.ok(convertirCommons(schema, "S-Bahn"));
+  assert.equal(convertirCommons(schema, "S-Bahn", true), null);
 });

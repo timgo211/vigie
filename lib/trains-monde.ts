@@ -34,6 +34,11 @@ export type SegmentTrain = {
   /** Couleur de la ligne (« #rrggbb »), si les horaires la donnent. */
   couleur?: string;
   /**
+   * true pour un train de proximité (S-Bahn, tram-train, train de banlieue) : petite icône,
+   * montrée seulement de près. Autour de Karlsruhe, des dizaines de S1, S2, S5… couvraient la carte.
+   */
+  local?: boolean;
+  /**
    * Vitesse moyenne sur le tronçon ENTIER (km/h), calculée avant toute découpe au créneau :
    * un bout de tronçon de quelques millisecondes donnerait une vitesse absurde.
    */
@@ -126,6 +131,15 @@ const GENRES_URBAINS: Record<string, string> = {
   FERRY: "Navette fluviale",
 };
 
+/**
+ * Train de proximité : train de banlieue, ou ligne au nom « S1 », « S 12 », « S52 », « S-Bahn… »
+ * (S-Bahn allemandes, suisses, autrichiennes, Stadtbahn de Karlsruhe). Transitous classe beaucoup
+ * de ces lignes en « Régional » : seul le nom les distingue des RE, RB, IC…
+ */
+export function estTrainLocal(nom: string, genre: string): boolean {
+  return genre === "Train de banlieue" || /^S\s?\d{1,3}[A-Z]?(\s|$)|^S-?Bahn\b/i.test(nom.trim());
+}
+
 /** Décode un tracé au format "Google polyline" en [longitude, latitude]. */
 export function decoderTrace(texte: string, precision = 5): [number, number][] {
   const facteur = 10 ** precision;
@@ -176,10 +190,11 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
     const trace = decoderTrace(s.polyline, precision);
     if (trace.length < 2) continue;
     const couleur = couleurLigne(s.routeColor);
+    const nom = (voyage.displayName ?? voyage.routeShortName ?? "").trim() || "Train";
     segments.push({
       vitesseKmh: vitesseMoyenne(trace, depart, arrivee, genre, urbain),
       id: voyage.tripId,
-      nom: (voyage.displayName ?? voyage.routeShortName ?? "").trim() || "Train",
+      nom,
       genre,
       depuis: s.from?.name ?? "?",
       vers: s.to?.name ?? "?",
@@ -188,7 +203,7 @@ export function convertirSegments(reponse: unknown, precision = 5): SegmentTrain
       retardMin: Number.isNaN(prevu) ? 0 : Math.max(0, Math.round((depart - prevu) / 60_000)),
       tempsReel: s.realTime === true,
       trace,
-      ...(urbain ? { urbain: true } : {}),
+      ...(urbain ? { urbain: true } : estTrainLocal(nom, genre) ? { local: true } : {}),
       ...(couleur ? { couleur } : {}),
     });
   }
