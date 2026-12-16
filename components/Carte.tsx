@@ -31,6 +31,7 @@ import Statistiques, { CLE_STATS } from "./Statistiques";
 import Survols, { CLE_SURVOLS } from "./Survols";
 import ModeCiel from "./ModeCiel";
 import { chargerAvions } from "@/lib/avions-direct.ts";
+import { ECHELLE_FORME, FORMES_AVION, formeAvion, imageAvion } from "@/lib/silhouettes-avions.ts";
 import { chargerJSON } from "@/lib/charger.ts";
 import Spotter, { type ObjetCourant } from "./Spotter";
 import Replay from "./Replay";
@@ -109,12 +110,14 @@ type Bandeau = MessageAlerte & { cle: number };
  * (sinon des centaines de bateaux se chevauchent en grosses taches),
  * normales en zoomant. L'élément sélectionné est plus gros.
  */
-function tailleIcone(champ: string, valeurChoisie: string | number, petite: number, normale: number): unknown {
+function tailleIcone(champ: string, valeurChoisie: string | number, petite: number, normale: number, echelle?: string): unknown {
   const choisi = ["==", ["get", champ], valeurChoisie];
+  // `echelle` : nom d'une propriété qui agrandit ou réduit chaque icône (ex. A380 plus grand qu'un Cessna).
+  const fois = (taille: unknown) => (echelle ? ["*", ["coalesce", ["get", echelle], 1], taille] : taille);
   return [
     "interpolate", ["linear"], ["zoom"],
-    5, ["case", choisi, normale, petite],
-    9, ["case", choisi, normale * 1.5, normale],
+    5, fois(["case", choisi, normale, petite]),
+    9, fois(["case", choisi, normale * 1.5, normale]),
   ];
 }
 
@@ -156,7 +159,13 @@ function avionsVersGeoJSON(avions: Avion[]): GeoJSON.FeatureCollection {
     features: avions.map((a) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [a.longitude, a.latitude] },
-      properties: { hex: a.hex, indicatif: a.indicatif, cap: a.cap ?? 0 },
+      properties: (() => {
+        // Silhouette et taille selon le type d'appareil (hélico, Cessna, A320, A380…).
+        const forme = formeAvion(a);
+        const echelle = ECHELLE_FORME[forme];
+        // Le nom (indicatif) sous l'icône : plus bas pour un gros porteur, plus haut pour un petit avion.
+        return { hex: a.hex, indicatif: a.indicatif, cap: a.cap ?? 0, icone: imageAvion(forme), echelle, decalageTexte: [0, 0.6 + 1.1 * echelle] };
+      })(),
     })),
   };
 }
@@ -268,11 +277,12 @@ function zoneVisible(carte: CarteMapLibre): string {
 /** Charge une adresse de l'API et renvoie le JSON, ou lève une erreur lisible. */
 
 /** Charge une image (SVG) et l'ajoute à la carte sous un nom donné. */
-async function ajouterIcone(carte: CarteMapLibre, nom: string, adresse: string) {
-  const image = new Image(32, 32);
+async function ajouterIcone(carte: CarteMapLibre, nom: string, adresse: string, finesse = 1) {
+  // `finesse` 2 : image dessinée en 64 px pour 32 px affichés (plus nette une fois agrandie).
+  const image = new Image(32 * finesse, 32 * finesse);
   image.src = adresse;
   await image.decode();
-  if (!carte.hasImage(nom)) carte.addImage(nom, image);
+  if (!carte.hasImage(nom)) carte.addImage(nom, image, { pixelRatio: finesse });
 }
 
 /** Les couches de la carte 3D (relief, ombrage, bâtiments, forêts). */
@@ -1278,6 +1288,7 @@ export default function Carte() {
       carte.once("load", () => { carteDejaChargee = true; });
       carte.on("load", async () => {
         await ajouterIcone(carte, "avion", "/avion.svg");
+        await Promise.all(FORMES_AVION.map((f) => ajouterIcone(carte, imageAvion(f), `/avions/${f}.svg`, 2)));
         await ajouterIcone(carte, "bateau", "/bateau.svg");
         await ajouterIcone(carte, "train", "/train.svg");
         await ajouterIcone(carte, "bus", "/bus.svg");
@@ -1465,13 +1476,15 @@ export default function Carte() {
           type: "symbol",
           source: "avions",
           layout: {
-            "icon-image": "avion",
-            "icon-size": tailleIcone("hex", "", 0.45, 0.8),
+            "icon-image": ["coalesce", ["get", "icone"], "avion"],
+            "icon-size": tailleIcone("hex", "", 0.45, 0.8, "echelle"),
             "icon-rotate": ["get", "cap"], // Orienter l'avion selon son cap.
             "icon-rotation-alignment": "map",
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
             ...texte("indicatif"),
+            // Le nom passe sous l'icône : plus bas pour un gros porteur, plus haut pour un petit avion.
+            "text-offset": ["coalesce", ["get", "decalageTexte"], ["literal", [0, 1.4]]],
           } as never,
           paint: peintureTexte,
         });
@@ -1920,7 +1933,7 @@ export default function Carte() {
     if (!carteChargee || !carte) return;
     const hex = selection?.genre === "avion" ? selection.hex : "";
     const mmsi = selection?.genre === "bateau" ? selection.mmsi : -1;
-    carte.setLayoutProperty("avions", "icon-size", tailleIcone("hex", hex, 0.45, 0.8) as never);
+    carte.setLayoutProperty("avions", "icon-size", tailleIcone("hex", hex, 0.45, 0.8, "echelle") as never);
     carte.setLayoutProperty("bateaux", "icon-size", tailleIcone("mmsi", mmsi, 0.25, 0.7) as never);
   }, [selection, carteChargee]);
 
