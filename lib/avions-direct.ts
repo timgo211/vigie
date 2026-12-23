@@ -1,40 +1,65 @@
-// Côté téléphone : charger les avions DIRECTEMENT chez adsb.fi, avec l'adresse
-// du téléphone. Le serveur gratuit (Render) partage son adresse avec d'autres
-// sites : il atteint vite la limite d'adsb.fi (1 demande par seconde) et
-// d'adsb.lol (500 par jour). Le téléphone, lui, a sa propre limite.
-// Si le service refuse l'appel direct (navigateur qui bloque, panne, limite),
-// on passe par le serveur comme avant.
+// Côté téléphone : dans l'appli Android, charger les avions DIRECTEMENT chez les
+// services, avec l'adresse du téléphone. Le serveur gratuit (Render) partage son
+// adresse avec d'autres sites : il atteint vite leur limite. Le téléphone a la sienne.
+//
+// L'appel passe par Android (CapacitorHttp) : adsb.fi et adsb.lol n'autorisent pas les
+// pages web à lire leurs réponses (pas d'en-tête CORS), donc un fetch() échoue toujours.
+// Sur le site web, ou si les services refusent, on passe par le serveur.
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { convertirAvions, type Avion, type AvionBrut } from "./avions.ts";
 import { chargerJSON } from "./charger.ts";
 
-const ADSBFI = "https://opendata.adsb.fi/api";
-/** Après un refus (blocage du navigateur), on ne réessaie pas l'appel direct avant 10 min. */
-const PAUSE_REFUS_MS = 10 * 60_000;
-let directEnPauseJusqua = 0;
-let dernierAppelDirect = 0;
+const SERVICES: { nom: string; base: string }[] = [
+  { nom: "adsb.fi", base: "https://opendata.adsb.fi/api/v3" },
+  { nom: "adsb.lol", base: "https://api.adsb.lol/v2" },
+];
 
-/** Arrondis identiques à ceux du serveur (les réponses se ressemblent). */
-function parametres(lat: number, lon: number, distNm: number) {
-  return { la: lat.toFixed(1), lo: lon.toFixed(1), dist: Math.min(250, Math.max(1, Math.ceil(distNm / 10) * 10)) };
+/** Limite atteinte, panne ou réseau coupé : on laisse le service tranquille 1 min. */
+const PAUSE_MS = 60_000;
+/** Au plus une demande par seconde et par service (règle d'adsb.fi). */
+const ECART_MS = 1_100;
+const DELAI_MS = 6_000;
+
+const enPauseJusqua = new Map<string, number>();
+const prochainAppel = new Map<string, number>();
+const enPause = (nom: string) => Date.now() < (enPauseJusqua.get(nom) ?? 0);
+
+/** Attend son tour : les appels d'un même service sont espacés d'au moins 1,1 s. */
+async function attendreSonTour(nom: string): Promise<void> {
+  const quand = Math.max(Date.now(), prochainAppel.get(nom) ?? 0);
+  prochainAppel.set(nom, quand + ECART_MS);
+  if (quand > Date.now()) await new Promise((r) => setTimeout(r, quand - Date.now()));
 }
 
-async function direct(lat: number, lon: number, distNm: number): Promise<Avion[]> {
-  const { la, lo, dist } = parametres(lat, lon, distNm);
-  const r = await fetch(`${ADSBFI}/v3/lat/${la}/lon/${lo}/dist/${dist}`, { signal: AbortSignal.timeout(6_000), cache: "no-store" });
-  if (!r.ok) throw new Error(`adsb.fi ${r.status}`);
-  const json = (await r.json()) as { ac?: AvionBrut[]; aircraft?: AvionBrut[] };
-  return convertirAvions({ ac: json.ac ?? json.aircraft ?? [] });
-}
+/** Un appel fait par Android, hors du navigateur. */
+type Lecteur = (url: string) => Promise<{ status: number; data: unknown }>;
+const lireParAndroid: Lecteur = (url) => CapacitorHttp.get({
+  url, responseType: "json", connectTimeout: DELAI_MS, readTimeout: DELAI_MS,
+  headers: { "User-Agent": "Vigie/1.0 (+https://github.com/timgo211/vigie)" },
+});
 
-/** Les avions autour d'un point : en direct si possible, sinon par le serveur. */
-export async function chargerAvions(lat: number, lon: number, distNm: number): Promise<{ avions: Avion[]; source: "direct" | "serveur" }> {
-  // Au plus une demande directe par seconde (règle d'adsb.fi).
-  if (Date.now() >= directEnPauseJusqua && Date.now() - dernierAppelDirect >= 1_000) {
-    dernierAppelDirect = Date.now();
+/**
+ * Les avions autour d'un point : en direct dans l'appli Android, sinon par le serveur.
+ * `lire` : l'appel natif, ou null sur le site web (paramètre pour les tests).
+ */
+export async function chargerAvions(
+  lat: number, lon: number, distNm: number,
+  lire: Lecteur | null = Capacitor.isNativePlatform() ? lireParAndroid : null,
+): Promise<{ avions: Avion[]; source: "direct" | "serveur" }> {
+  const dist = Math.min(250, Math.max(1, Math.ceil(distNm / 10) * 10));
+  for (const { nom, base } of lire ? SERVICES : []) {
+    if (enPause(nom)) continue;
+    await attendreSonTour(nom);
+    if (enPause(nom)) continue; // refusé entre-temps par un appel parti juste avant
     try {
-      return { avions: await direct(lat, lon, distNm), source: "direct" };
+      const r = await lire!(`${base}/lat/${lat.toFixed(1)}/lon/${lon.toFixed(1)}/dist/${dist}`);
+      if (r.status !== 200) throw new Error(`réponse ${r.status}`);
+      const corps = (typeof r.data === "string" ? JSON.parse(r.data) : r.data) as { ac?: AvionBrut[]; aircraft?: AvionBrut[] } | null;
+      const ac = corps?.ac ?? corps?.aircraft;
+      if (!Array.isArray(ac)) throw new Error("réponse illisible");
+      return { avions: convertirAvions({ ac }), source: "direct" };
     } catch {
-      directEnPauseJusqua = Date.now() + PAUSE_REFUS_MS;
+      enPauseJusqua.set(nom, Date.now() + PAUSE_MS);
     }
   }
   const d = await chargerJSON(`/api/aircraft?lat=${lat}&lon=${lon}&dist=${distNm}`);

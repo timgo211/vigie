@@ -2526,15 +2526,16 @@ export default function Carte() {
           surParametres={() => { const o = parametresOuvert; fermerPanneaux(); setParametresOuvert(!o); }}
           filtresPlusActifs={filtresActifs(filtres)}
         />
+        {/* Sous les boutons, dans la même colonne : ces messages ne les cachent jamais. */}
+        {reveil && (
+          <div className="bandeau-reveil" role="status">⏳ Le serveur gratuit se réveille (jusqu&apos;à 30 secondes)… La carte arrive tout de suite après.</div>
+        )}
+        {messages.length > 0 && !reveil && (
+          <div className="bandeau-erreur" role="alert">
+            {messages.map((m) => <p key={m}>{m}</p>)}
+          </div>
+        )}
       </div>
-      {reveil && (
-        <div className="bandeau-reveil" role="status">⏳ Le serveur gratuit se réveille (jusqu&apos;à 30 secondes)… La carte arrive tout de suite après.</div>
-      )}
-      {messages.length > 0 && !reveil && (
-        <div className="bandeau-erreur" role="alert">
-          {messages.map((m) => <p key={m}>{m}</p>)}
-        </div>
-      )}
       {dessinZone && (
         <div className="bandeau-dessin" role="status">
           <span>✏️ Touche la carte pour poser les coins de la zone ({dessinZone.length}/{COINS_MAX})</span>

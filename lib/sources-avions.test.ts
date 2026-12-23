@@ -14,6 +14,8 @@ function simuler(f: Faux, journal: string[]) {
   }) as typeof fetch;
 }
 
+/** Une réponse avec un avion au point demandé (les réponses sont limitées à la zone). */
+const acEn = (lat: number, lon: number) => ({ ac: [{ ...AC.ac[0], lat, lon }] });
 const AC = { ac: [{ hex: "39856a", flight: "AFR12 ", lat: 48.9, lon: 2.4, alt_baro: 12000, gs: 300, track: 90 }] };
 
 test("serveur : adsb.fi refuse (429) → adsb.lol prend le relais, puis cache", async () => {
@@ -54,18 +56,55 @@ test("serveur : OpenSky ne cherche pas par indicatif (on ne l'appelle pas)", asy
   } finally { globalThis.fetch = vrai; }
 });
 
-test("téléphone : appel direct à adsb.fi, puis repli sur le serveur après un refus", async () => {
+test("serveur : la carte bouge un peu → même réponse, limitée à la zone demandée", async () => {
+  const { avionsAutourDe } = await import("./sources-avions.ts");
+  const journal: string[] = [];
+  const loin = { hex: "aaaaaa", lat: 30.7, lon: 30 }; // à 42 milles du centre
+  const pres = { hex: "bbbbbb", lat: 30.05, lon: 30 };
+  simuler(() => ({ status: 200, json: { ac: [loin, pres] } }), journal);
+  try {
+    assert.deepEqual((await avionsAutourDe(30, 30, 10)).ac?.map((x) => x.hex), ["bbbbbb"]);
+    const avant = journal.length;
+    assert.equal((await avionsAutourDe(30.1, 30.1, 10)).ac?.length, 1);
+    assert.equal(journal.length, avant, "zone déjà couverte : aucun nouvel appel");
+    await avionsAutourDe(32, 30, 10);
+    assert.equal(journal.length, avant + 1, "zone lointaine : nouvel appel");
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("site web : toujours par le serveur (les services bloquent les navigateurs)", async () => {
   const { chargerAvions } = await import("./avions-direct.ts");
   const journal: string[] = [];
-  simuler((u) => (u.startsWith("https://opendata.adsb.fi") ? { status: 200, json: AC } : { status: 200, json: { avions: [] } }), journal);
+  simuler(() => ({ status: 200, json: { avions: [] } }), journal);
   try {
-    const a = await chargerAvions(48.85, 2.35, 40);
+    assert.equal((await chargerAvions(48.85, 2.35, 40)).source, "serveur");
+    assert.deepEqual(journal, ["/api/aircraft?lat=48.85&lon=2.35&dist=40"]);
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("appli Android : adsb.fi, puis adsb.lol en secours, puis le serveur ; un appel par seconde", async () => {
+  const { chargerAvions } = await import("./avions-direct.ts");
+  const serveur: string[] = [], natif: string[] = [];
+  simuler(() => ({ status: 200, json: { avions: [] } }), serveur);
+  let statut = (_url: string) => 200;
+  const lire = async (url: string) => { natif.push(url); return { status: statut(url), data: AC }; };
+  try {
+    const a = await chargerAvions(48.85, 2.35, 40, lire);
     assert.equal(a.source, "direct");
     assert.equal(a.avions[0].indicatif, "AFR12");
-    // Moins d'une seconde après : pas de second appel direct (règle 1/s), on passe par le serveur.
-    const b = await chargerAvions(48.85, 2.35, 40);
-    assert.equal(b.source, "serveur");
-    assert.ok(journal[journal.length - 1].startsWith("/api/aircraft"));
+    const debut = Date.now();
+    await chargerAvions(48.85, 2.35, 40, lire);
+    assert.ok(Date.now() - debut >= 900, "attend son tour");
+    // adsb.fi refuse : adsb.lol répond, et adsb.fi n'est plus rappelé tout de suite.
+    statut = (u) => (u.includes("adsb.fi") ? 429 : 200);
+    assert.equal((await chargerAvions(48.85, 2.35, 40, lire)).source, "direct");
+    assert.ok(natif[natif.length - 1].includes("adsb.lol"));
+    const avant = natif.filter((u) => u.includes("adsb.fi")).length;
+    // adsb.lol refuse aussi : on passe par le serveur.
+    statut = () => 429;
+    assert.equal((await chargerAvions(48.85, 2.35, 40, lire)).source, "serveur");
+    assert.equal(natif.filter((u) => u.includes("adsb.fi")).length, avant);
+    assert.equal(serveur.length, 1);
   } finally { globalThis.fetch = vrai; }
 });
 
@@ -92,7 +131,7 @@ test("voyant de panne : panne puis réussite", () => {
 test("serveur : deux demandes identiques en même temps → un seul appel", async () => {
   const { avionsAutourDe } = await import("./sources-avions.ts");
   const journal: string[] = [];
-  simuler(() => ({ status: 200, json: AC }), journal);
+  simuler(() => ({ status: 200, json: acEn(10, 10) }), journal);
   try {
     const [a, b] = await Promise.all([avionsAutourDe(10, 10, 50), avionsAutourDe(10, 10, 50)]);
     assert.equal(a.ac?.length, 1);
@@ -104,7 +143,7 @@ test("serveur : deux demandes identiques en même temps → un seul appel", asyn
 test("serveur : toutes les sources en panne → la dernière bonne réponse est resservie (vieille)", async (t) => {
   const { avionsAutourDe } = await import("./sources-avions.ts");
   const journal: string[] = [];
-  simuler(() => ({ status: 200, json: AC }), journal);
+  simuler(() => ({ status: 200, json: acEn(20, 20) }), journal);
   const debut = Date.now();
   try {
     assert.equal((await avionsAutourDe(20, 20, 50)).ac?.length, 1);

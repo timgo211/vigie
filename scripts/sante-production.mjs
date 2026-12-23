@@ -29,7 +29,7 @@ async function chrono(url, options = {}) {
   try {
     const r = await fetch(url, { ...options, headers: { ...UA, ...(options.headers || {}) }, signal: AbortSignal.timeout(options.delai ?? 60_000) });
     const corps = await r.arrayBuffer();
-    return { statut: r.status, ms: Math.round(performance.now() - debut), octets: corps.byteLength, corps };
+    return { statut: r.status, ms: Math.round(performance.now() - debut), octets: corps.byteLength, corps, cors: r.headers.get("access-control-allow-origin") };
   } catch (e) {
     return { statut: 0, ms: Math.round(performance.now() - debut), octets: 0, erreur: e instanceof Error ? e.message : String(e) };
   }
@@ -98,10 +98,10 @@ const SOURCES = [
   ["NOAA SWPC", "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"],
 ];
 for (const [nom, url] of SOURCES) {
-  const r = await chrono(url, { delai: 15_000 });
+  const r = await chrono(url, { delai: 15_000, headers: { Origin: URL_SITE } });
   const extrait = r.statut && r.statut !== 200 ? new TextDecoder().decode(r.corps).slice(0, 120).replace(/\s+/g, " ") : "";
   resultats.sources.push({ nom, statut: r.statut, ms: r.ms, octets: r.octets, erreur: r.erreur, extrait });
-  note(`${nom} : ${r.statut || r.erreur} en ${r.ms} ms (${Math.round(r.octets / 1024)} Ko)${extrait ? " « " + extrait + " »" : ""}`);
+  note(`${nom} : ${r.statut || r.erreur} en ${r.ms} ms (${Math.round(r.octets / 1024)} Ko, navigateur ${r.cors ? "autorisé" : "bloqué"})${extrait ? " « " + extrait + " »" : ""}`);
 }
 
 publier("Sources");

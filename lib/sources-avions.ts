@@ -9,6 +9,7 @@
 // On essaie dans cet ordre. Quand un service
 // répond « trop de demandes » (429), on le laisse tranquille le temps qu'il
 // indique (Retry-After) avant de le réessayer.
+// (airplanes.live exige une clé, constaté le 24/12/2026 : pas utilisé.)
 import type { AvionBrut } from "./avions.ts";
 
 /** `vieille` : réponse resservie pendant une panne (tous les services ont échoué). */
@@ -108,7 +109,9 @@ const DUREE_CACHE_MS = 8_000;
 /** adsb.fi : au plus une demande par seconde. */
 const ECART_MIN_MS = 1_100;
 
-const cache = new Map<string, { date: number; donnees: Reponse; dureeMs: number }>();
+/** Le cercle demandé (degrés et milles nautiques). */
+type Zone = { lat: number; lon: number; dist: number };
+const cache = new Map<string, { date: number; donnees: Reponse; dureeMs: number; zone?: Zone }>();
 /** Service en pause (429) jusqu'à cette date. */
 const enPause = new Map<string, number>();
 const dernierAppel = new Map<string, number>();
@@ -179,17 +182,17 @@ const enCours = new Map<string, Promise<Reponse>>();
  * Si tous les services échouent, on ressert la dernière bonne réponse de moins de
  * 90 s (marquée `vieille`) : mieux vaut des avions vieux de 30 s qu'une carte vide.
  */
-function chercher(cle: string, chemin: (s: Source) => string | null): Promise<Reponse> {
+function chercher(cle: string, chemin: (s: Source) => string | null, zone?: Zone): Promise<Reponse> {
   const enCache = cache.get(cle);
   if (enCache && Date.now() - enCache.date < enCache.dureeMs) return Promise.resolve(enCache.donnees);
   const deja = enCours.get(cle);
   if (deja) return deja;
-  const demande = chercherMaintenant(cle, chemin).finally(() => enCours.delete(cle));
+  const demande = chercherMaintenant(cle, chemin, zone).finally(() => enCours.delete(cle));
   enCours.set(cle, demande);
   return demande;
 }
 
-async function chercherMaintenant(cle: string, chemin: (s: Source) => string | null): Promise<Reponse> {
+async function chercherMaintenant(cle: string, chemin: (s: Source) => string | null, zone?: Zone): Promise<Reponse> {
   let erreur: unknown = null;
   let pauseMin = Infinity;
   for (const source of SOURCES) {
@@ -200,7 +203,9 @@ async function chercherMaintenant(cle: string, chemin: (s: Source) => string | n
     try {
       const donnees = await appeler(source, c);
       if (cache.size > 500) cache.clear();
-      cache.set(cle, { date: Date.now(), donnees, dureeMs: source.cacheMs ?? DUREE_CACHE_MS });
+      cache.set(cle, { date: Date.now(), donnees, dureeMs: source.cacheMs ?? DUREE_CACHE_MS,
+        // OpenSky ne regarde jamais plus loin que 100 milles.
+        zone: zone && source.nom === "OpenSky" ? { ...zone, dist: Math.min(zone.dist, 100) } : zone });
       return donnees;
     } catch (e) {
       console.error(`Avions (${source.nom}) :`, e instanceof Error ? e.message : e);
@@ -214,11 +219,53 @@ async function chercherMaintenant(cle: string, chemin: (s: Source) => string | n
   throw erreur ?? new Error("Aucun service d'avions disponible.");
 }
 
-/** Les avions autour d'un point (lat et lon déjà arrondis, distance en milles). */
-export function avionsAutourDe(lat: number, lon: number, distNm: number): Promise<Reponse> {
+/** Distance entre deux points, en milles nautiques. */
+function distanceNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** La réponse gardée la plus récente dont le cercle contient toute la zone demandée. */
+function reponseCouvrante(z: Zone, ageMax: (dureeMs: number) => number): Reponse | null {
+  let meilleure: { date: number; donnees: Reponse } | null = null;
+  for (const e of cache.values()) {
+    if (!e.zone || Date.now() - e.date >= ageMax(e.dureeMs)) continue;
+    if (distanceNm(z.lat, z.lon, e.zone.lat, e.zone.lon) + z.dist > e.zone.dist) continue;
+    if (!meilleure || e.date > meilleure.date) meilleure = e;
+  }
+  return meilleure?.donnees ?? null;
+}
+
+/** On demande toujours au moins ce rayon : se déplacer de près ne refait pas d'appel. */
+const RAYON_MIN_NM = 60;
+
+/**
+ * Les avions autour d'un point (distance en milles). On demande une zone plus large
+ * que l'écran : tant que la carte reste dedans, la même réponse sert.
+ */
+export async function avionsAutourDe(lat: number, lon: number, distNm: number): Promise<Reponse> {
+  const voulue: Zone = { lat, lon, dist: Math.min(DIST_MAX_NM, Math.max(1, distNm)) };
+  const limiter = (r: Reponse): Reponse => ({
+    ...r,
+    ac: (r.ac ?? []).filter((a) => typeof a.lat !== "number" || typeof a.lon !== "number"
+      || distanceNm(lat, lon, a.lat, a.lon) <= voulue.dist),
+  });
+  const fraiche = reponseCouvrante(voulue, (duree) => duree);
+  if (fraiche) return limiter(fraiche);
+
   const la = lat.toFixed(1), lo = lon.toFixed(1);
-  const dist = Math.min(DIST_MAX_NM, Math.max(1, Math.ceil(distNm / 10) * 10));
-  return chercher(`autour/${la}/${lo}/${dist}`, (s) => s.autour(la, lo, dist));
+  // + 5 milles : l'arrondi du centre ne doit pas laisser un bord de l'écran sans avions.
+  const dist = Math.min(DIST_MAX_NM, Math.max(RAYON_MIN_NM, Math.ceil((voulue.dist + 5) / 10) * 10));
+  try {
+    return limiter(await chercher(`autour/${la}/${lo}/${dist}`, (s) => s.autour(la, lo, dist), { lat: Number(la), lon: Number(lo), dist }));
+  } catch (e) {
+    // Plus personne ne répond : une réponse voisine récente vaut mieux qu'une carte vide.
+    const ancienne = reponseCouvrante(voulue, () => SECOURS_MAX_MS);
+    if (ancienne) return { ...limiter(ancienne), vieille: true };
+    throw e;
+  }
 }
 
 /** Un vol par son indicatif (ex. AFR1234). */
