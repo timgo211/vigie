@@ -1,15 +1,15 @@
 // Côté serveur : d'où viennent les avions.
 //
-// Quatre services gratuits :
+// Trois services gratuits :
 //   1. adsb.fi  (usage personnel non commercial, 1 demande par seconde)
 //   2. adsb.lol (500 demandes par jour sans clé : vite épuisé)
-//   3. airplanes.live (usage non commercial, 1 demande par seconde)
-//   4. OpenSky Network, en dernier secours (sans compte : 400 « crédits » par
+//   3. OpenSky Network, en dernier secours (sans compte : 400 « crédits » par
 //      jour, positions toutes les 10 s, usage non commercial). On suit le quota
 //      restant qu'il annonce et on s'arrête avant de l'épuiser.
 // On essaie dans cet ordre. Quand un service
 // répond « trop de demandes » (429), on le laisse tranquille le temps qu'il
 // indique (Retry-After) avant de le réessayer.
+// (airplanes.live exige une clé, constaté le 24/12/2026 : pas utilisé.)
 import type { AvionBrut } from "./avions.ts";
 
 /** `vieille` : réponse resservie pendant une panne (tous les services ont échoué). */
@@ -77,13 +77,6 @@ const SOURCES: Source[] = [
     nom: "adsb.lol",
     base: process.env.ADSB_API_URL ?? "https://api.adsb.lol",
     autour: (lat, lon, dist) => `/v2/lat/${lat}/lon/${lon}/dist/${dist}`,
-    indicatif: (i) => `/v2/callsign/${i}`,
-    hex: (h) => `/v2/hex/${h}`,
-  },
-  {
-    nom: "airplanes.live",
-    base: "https://api.airplanes.live",
-    autour: (lat, lon, dist) => `/v2/point/${lat}/${lon}/${dist}`,
     indicatif: (i) => `/v2/callsign/${i}`,
     hex: (h) => `/v2/hex/${h}`,
   },

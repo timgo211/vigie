@@ -72,24 +72,39 @@ test("serveur : la carte bouge un peu → même réponse, limitée à la zone de
   } finally { globalThis.fetch = vrai; }
 });
 
-test("téléphone (web) : appel direct espacé d'une seconde, puis serveur si le navigateur bloque", async () => {
+test("site web : toujours par le serveur (les services bloquent les navigateurs)", async () => {
   const { chargerAvions } = await import("./avions-direct.ts");
   const journal: string[] = [];
-  simuler((u) => (u.startsWith("https://opendata.adsb.fi") ? { status: 200, json: AC } : { status: 200, json: { avions: [] } }), journal);
+  simuler(() => ({ status: 200, json: { avions: [] } }), journal);
   try {
-    const a = await chargerAvions(48.85, 2.35, 40);
+    assert.equal((await chargerAvions(48.85, 2.35, 40)).source, "serveur");
+    assert.deepEqual(journal, ["/api/aircraft?lat=48.85&lon=2.35&dist=40"]);
+  } finally { globalThis.fetch = vrai; }
+});
+
+test("appli Android : adsb.fi, puis adsb.lol en secours, puis le serveur ; un appel par seconde", async () => {
+  const { chargerAvions } = await import("./avions-direct.ts");
+  const serveur: string[] = [], natif: string[] = [];
+  simuler(() => ({ status: 200, json: { avions: [] } }), serveur);
+  let statut = (_url: string) => 200;
+  const lire = async (url: string) => { natif.push(url); return { status: statut(url), data: AC }; };
+  try {
+    const a = await chargerAvions(48.85, 2.35, 40, lire);
     assert.equal(a.source, "direct");
     assert.equal(a.avions[0].indicatif, "AFR12");
-    // Tout de suite après : on attend son tour (règle 1/s) au lieu de charger le serveur.
     const debut = Date.now();
-    assert.equal((await chargerAvions(48.85, 2.35, 40)).source, "direct");
-    assert.ok(Date.now() - debut >= 900);
-    simuler((u) => { if (u.startsWith("https://")) throw new TypeError("Failed to fetch"); return { status: 200, json: { avions: [] } }; }, journal);
-    assert.equal((await chargerAvions(48.85, 2.35, 40)).source, "serveur");
-    // En pause ensuite : plus d'appel direct.
-    const avant = journal.filter((u) => u.startsWith("https://")).length;
-    assert.equal((await chargerAvions(48.85, 2.35, 40)).source, "serveur");
-    assert.equal(journal.filter((u) => u.startsWith("https://")).length, avant);
+    await chargerAvions(48.85, 2.35, 40, lire);
+    assert.ok(Date.now() - debut >= 900, "attend son tour");
+    // adsb.fi refuse : adsb.lol répond, et adsb.fi n'est plus rappelé tout de suite.
+    statut = (u) => (u.includes("adsb.fi") ? 429 : 200);
+    assert.equal((await chargerAvions(48.85, 2.35, 40, lire)).source, "direct");
+    assert.ok(natif[natif.length - 1].includes("adsb.lol"));
+    const avant = natif.filter((u) => u.includes("adsb.fi")).length;
+    // adsb.lol refuse aussi : on passe par le serveur.
+    statut = () => 429;
+    assert.equal((await chargerAvions(48.85, 2.35, 40, lire)).source, "serveur");
+    assert.equal(natif.filter((u) => u.includes("adsb.fi")).length, avant);
+    assert.equal(serveur.length, 1);
   } finally { globalThis.fetch = vrai; }
 });
 

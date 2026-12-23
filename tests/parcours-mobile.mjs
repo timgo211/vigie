@@ -172,6 +172,9 @@ await etape("Vue 3D puis retour", async () => {
 let bilan = "";
 await etape("Sobriété : requêtes et mémoire en 40 s (sans économie de batterie)", async () => {
   await page.evaluate(() => localStorage.setItem("vigie-economie", JSON.stringify("non")));
+  // Page vide d'abord : sinon une réponse de l'ancienne page pouvait lancer la mesure trop tôt,
+  // et les appels de l'ouverture étaient comptés en plus.
+  await page.goto("about:blank");
   const avions = page.waitForResponse((r) => r.url().includes("/api/aircraft"), { timeout: 30_000 });
   await page.goto(URL_APPLI + "/");
   await avions;
