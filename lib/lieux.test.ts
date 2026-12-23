@@ -38,3 +38,14 @@ test("ports.json : pas de port en pleine campagne", async () => {
   // Les vrais ports restent, en mer comme sur les fleuves.
   for (const id of ["FRLEH", "FRMRS", "FRSXB", "FRLIO", "FRPKM"]) assert.equal(ids.has(id), true, id);
 });
+
+test("ports.json : l'ancre est posée sur l'eau, pas au centre du village", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ports = new Map((JSON.parse(readFileSync("public/donnees/ports.json", "utf8")) as [string, string, number, number][]).map((p) => [p[0], p]));
+  // Auxerre : l'UN/LOCODE donne 47.8, 3.5667 (à l'ouest du centre) ; l'Yonne passe à l'est.
+  const auxerre = ports.get("FRAUF")!;
+  assert.ok(auxerre[3] > 3.57, `Auxerre ${auxerre[2]}, ${auxerre[3]}`);
+  // Mailly-le-Château : 47.6, 3.6333 (champs au nord) ; l'Yonne passe au sud du village.
+  const mailly = ports.get("FRM89")!;
+  assert.ok(mailly[2] < 47.597, `Mailly ${mailly[2]}, ${mailly[3]}`);
+});
