@@ -18,7 +18,7 @@ const PANNE_PERIMEE_MS = 30 * 60_000;
 
 /** Les sources affichées, avec leur nom en clair. */
 export const SOURCES: Record<string, string> = {
-  avions: "Avions (adsb.fi / adsb.lol)",
+  avions: "Avions (adsb.fi / adsb.lol / airplanes.live)",
   bateaux: "Bateaux (Open Waters)",
   trains: "Trains France (SNCF)",
   "trains-monde": "Trains du monde (Transitous)",

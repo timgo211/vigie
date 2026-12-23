@@ -6,7 +6,7 @@
 // Ce que ça mesure :
 //   1. Le premier appel (démarrage à froid : Render endort le serveur gratuit après 15 min).
 //   2. Chaque route de l'API, deux fois de suite : la 2e montre l'effet du cache serveur.
-//   3. Les sources extérieures appelées directement (adsb.fi, adsb.lol, OpenSky, Open Waters,
+//   3. Les sources extérieures appelées directement (adsb.fi, adsb.lol, airplanes.live, OpenSky, Open Waters,
 //      Transitous, METAR, NOAA), pour savoir qui est en panne et si les secours répondent.
 //   4. La page dans un Chrome de téléphone (si CHROME est donné) : premier affichage, poids
 //      téléchargé, temps avant les premiers avions.
@@ -29,7 +29,7 @@ async function chrono(url, options = {}) {
   try {
     const r = await fetch(url, { ...options, headers: { ...UA, ...(options.headers || {}) }, signal: AbortSignal.timeout(options.delai ?? 60_000) });
     const corps = await r.arrayBuffer();
-    return { statut: r.status, ms: Math.round(performance.now() - debut), octets: corps.byteLength, corps };
+    return { statut: r.status, ms: Math.round(performance.now() - debut), octets: corps.byteLength, corps, cors: r.headers.get("access-control-allow-origin") };
   } catch (e) {
     return { statut: 0, ms: Math.round(performance.now() - debut), octets: 0, erreur: e instanceof Error ? e.message : String(e) };
   }
@@ -90,6 +90,7 @@ publier("Routes");
 const SOURCES = [
   ["adsb.fi", "https://opendata.adsb.fi/api/v3/lat/48.8/lon/2.3/dist/30"],
   ["adsb.lol (secours)", "https://api.adsb.lol/v2/lat/48.8/lon/2.3/dist/30"],
+  ["airplanes.live (secours)", "https://api.airplanes.live/v2/point/48.8/2.3/30"],
   ["OpenSky (dernier secours)", "https://opensky-network.org/api/states/all?lamin=48.5&lomin=2.0&lamax=49.0&lomax=2.6"],
   ["Open Waters", "https://ais.openwaters.io/v1/vessels?bbox=43.0,4.8,43.6,5.6"],
   ["Transitous", `https://api.transitous.org/api/v6/map/trips?zoom=10&precision=4&min=48.6,1.9&max=49.1,2.8&startTime=${new Date().toISOString()}&endTime=${new Date(Date.now() + 180_000).toISOString()}`],
@@ -98,10 +99,10 @@ const SOURCES = [
   ["NOAA SWPC", "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"],
 ];
 for (const [nom, url] of SOURCES) {
-  const r = await chrono(url, { delai: 15_000 });
+  const r = await chrono(url, { delai: 15_000, headers: { Origin: URL_SITE } });
   const extrait = r.statut && r.statut !== 200 ? new TextDecoder().decode(r.corps).slice(0, 120).replace(/\s+/g, " ") : "";
   resultats.sources.push({ nom, statut: r.statut, ms: r.ms, octets: r.octets, erreur: r.erreur, extrait });
-  note(`${nom} : ${r.statut || r.erreur} en ${r.ms} ms (${Math.round(r.octets / 1024)} Ko)${extrait ? " « " + extrait + " »" : ""}`);
+  note(`${nom} : ${r.statut || r.erreur} en ${r.ms} ms (${Math.round(r.octets / 1024)} Ko, navigateur ${r.cors ? "autorisé" : "bloqué"})${extrait ? " « " + extrait + " »" : ""}`);
 }
 
 publier("Sources");

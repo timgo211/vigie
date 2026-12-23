@@ -35,10 +35,9 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color:
 }
 .filtre.actif { background: #1f2937; border-color: #1f2937; color: #fff; }
 
-/* Bandeau d'erreur, sous la barre du haut. */
+/* Bandeau d'erreur : dans la barre du haut, sous les boutons. */
 .bandeau-erreur {
-  position: absolute; top: 110px; left: 50%; transform: translateX(-50%);
-  max-width: 90%; padding: 10px 16px; background: #fef2f2; color: #991b1b;
+  padding: 8px 12px; background: #fef2f2; color: #991b1b;
   border: 1px solid #fecaca; border-radius: 8px; font-size: 14px;
 }
 .bandeau-erreur p { margin: 2px 0; }
@@ -354,7 +353,8 @@ html.sombre .liste-historique li { border-bottom-color: #374151; }
 .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib.maplibregl-compact-show { max-width: calc(100vw - 80px); }
 
 /* Vue cockpit : on cache la barre du haut (recherche, filtres) pour voir le paysage. */
-.en-cockpit .barre-haut { display: none; }
+.en-cockpit .barre-haut { top: 110px; }
+.en-cockpit .barre-haut .recherche, .en-cockpit .barre-haut .filtres { display: none; }
 
 /* Badge « Powered by Netlify » (offre gratuite, en bas à droite) : on remonte
    les fiches, panneaux et boutons de la carte pour qu'il ne les cache pas. */
@@ -429,8 +429,7 @@ html.sombre .filtre-panne { color: #fbbf24; }
 .liste-lancements li.invisible { opacity: 0.6; }
 .liste-lancements li.visible strong { color: #86efac; }
 .bandeau-reveil {
-  position: absolute; top: 110px; left: 50%; transform: translateX(-50%); z-index: 3;
-  max-width: 90%; padding: 10px 16px; background: #eff6ff; color: #1e3a8a;
+  padding: 8px 12px; background: #eff6ff; color: #1e3a8a;
   border: 1px solid #bfdbfe; border-radius: 8px; font-size: 14px;
 }
 html.sombre .bandeau-reveil { background: #1e3a8a; color: #dbeafe; border-color: #1d4ed8; }
