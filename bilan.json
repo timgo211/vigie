@@ -1,0 +1,41 @@
+{
+ "date": "2026-12-26T06:14:28.836Z",
+ "groupes": {
+  "stations": {
+   "satellites": 17,
+   "fiches": 17
+  },
+  "visual": {
+   "satellites": 155,
+   "fiches": 157
+  },
+  "gnss": {
+   "satellites": 154,
+   "fiches": 158
+  },
+  "weather": {
+   "satellites": 74,
+   "fiches": 74
+  },
+  "science": {
+   "satellites": 44,
+   "fiches": 45
+  },
+  "resource": {
+   "satellites": 166,
+   "fiches": 167
+  },
+  "geo": {
+   "satellites": 551,
+   "fiches": 551
+  },
+  "starlink": {
+   "satellites": 11156,
+   "fiches": 11157
+  },
+  "oneweb": {
+   "satellites": 683,
+   "fiches": 683
+  }
+ }
+}
